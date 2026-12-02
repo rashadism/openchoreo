@@ -10,6 +10,7 @@ K3D_CP_NAMESPACE := openchoreo-control-plane
 K3D_DP_NAMESPACE := openchoreo-data-plane
 K3D_WP_NAMESPACE := openchoreo-workflow-plane
 K3D_OP_NAMESPACE := openchoreo-observability-plane
+K3D_ATE_NAMESPACE := openchoreo-agent-substrate
 
 # Components that can be built locally. k3d.build/k3d.load iterate this, so a new
 # component only has to be added here.
@@ -226,6 +227,16 @@ k3d.update.cluster-agent: ## Update cluster-agent: build, load, restart across a
 		fi; \
 	done
 	@$(call log_success, Cluster-agent updated across all planes!)
+
+# ateor-controller and ateor-gateway are installed by the agent-substrate-or chart.
+.PHONY: k3d.update.ateor-%
+k3d.update.ateor-%: ## Update ateor-controller or ateor-gateway: build, load, restart
+	$(call k3d_check_cluster)
+	@$(MAKE) docker.build.ateor-$* TAG=$(OPENCHOREO_IMAGE_TAG)
+	$(call k3d_import,ateor-$*)
+	@kubectl rollout restart deployment/ateor-$* -n $(K3D_ATE_NAMESPACE) --context k3d-$(K3D_CLUSTER_NAME)
+	@kubectl rollout status deployment/ateor-$* -n $(K3D_ATE_NAMESPACE) --context k3d-$(K3D_CLUSTER_NAME) --timeout=300s
+	@$(call log_success, ateor-$* updated!)
 
 # The remote-agent is provisioned on demand by openchoreo-api per project+env namespace
 # (not a statically-deployed component), so k3d only needs its image built + imported;
