@@ -298,6 +298,8 @@ func kindHealthCheckFunc(gvk schema.GroupVersionKind) (func(obj *unstructured.Un
 		return getPodHealth, true
 	case gvk.Group == batchAPIGroup && gvk.Kind == cronJobKind:
 		return getCronJobHealth, true
+	case gvk.Group == ateAPIGroup && gvk.Kind == ateTemplateKind:
+		return getAteTemplateHealth, true
 		// TODO: Add gateway http route health check, and other resources as needed
 	}
 	return nil, false
@@ -506,6 +508,37 @@ func getCronJobHealth(obj *unstructured.Unstructured) (openchoreov1alpha1.Health
 	}
 
 	// CronJob hasn't run yet - could be newly created or waiting for schedule
+	return openchoreov1alpha1.HealthStatusProgressing, nil
+}
+
+// getAteTemplateHealth reads the Ready condition once the status has caught up with the spec.
+func getAteTemplateHealth(obj *unstructured.Unstructured) (openchoreov1alpha1.HealthStatus, error) {
+	observed, found, err := unstructured.NestedInt64(obj.Object, "status", "observedGeneration")
+	if err != nil {
+		return openchoreov1alpha1.HealthStatusUnknown, fmt.Errorf("failed to read status.observedGeneration: %w", err)
+	}
+	if !found || observed < obj.GetGeneration() {
+		return openchoreov1alpha1.HealthStatusProgressing, nil
+	}
+	conditions, _, err := unstructured.NestedSlice(obj.Object, "status", "conditions")
+	if err != nil {
+		return openchoreov1alpha1.HealthStatusUnknown, fmt.Errorf("failed to read status.conditions: %w", err)
+	}
+	for _, c := range conditions {
+		condition, ok := c.(map[string]any)
+		if !ok || condition["type"] != "Ready" {
+			continue
+		}
+		switch condition["status"] {
+		case string(metav1.ConditionTrue):
+			return openchoreov1alpha1.HealthStatusHealthy, nil
+		case string(metav1.ConditionFalse):
+			if condition["reason"] == ateTemplateReasonProgressing {
+				return openchoreov1alpha1.HealthStatusProgressing, nil
+			}
+			return openchoreov1alpha1.HealthStatusDegraded, nil
+		}
+	}
 	return openchoreov1alpha1.HealthStatusProgressing, nil
 }
 

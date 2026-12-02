@@ -1293,6 +1293,67 @@ func TestGetCronJobHealth(t *testing.T) {
 }
 
 // ─────────────────────────────────────────────────────────────
+// getAteTemplateHealth
+// ─────────────────────────────────────────────────────────────
+
+func TestGetAteTemplateHealth(t *testing.T) {
+	ready := func(status, reason string) []any {
+		return []any{map[string]any{"type": "Ready", "status": status, "reason": reason}}
+	}
+	tests := []struct {
+		name   string
+		status map[string]any
+		want   openchoreov1alpha1.HealthStatus
+	}{
+		{name: "no status is Progressing", want: openchoreov1alpha1.HealthStatusProgressing},
+		{
+			name:   "status behind the spec is Progressing",
+			status: map[string]any{"observedGeneration": int64(1), "conditions": ready("True", "Ready")},
+			want:   openchoreov1alpha1.HealthStatusProgressing,
+		},
+		{
+			name:   "ready is Healthy",
+			status: map[string]any{"observedGeneration": int64(2), "conditions": ready("True", "Ready")},
+			want:   openchoreov1alpha1.HealthStatusHealthy,
+		},
+		{
+			name:   "building is Progressing",
+			status: map[string]any{"observedGeneration": int64(2), "conditions": ready("False", "Progressing")},
+			want:   openchoreov1alpha1.HealthStatusProgressing,
+		},
+		{
+			name:   "failed build is Degraded",
+			status: map[string]any{"observedGeneration": int64(2), "conditions": ready("False", "BuildFailed")},
+			want:   openchoreov1alpha1.HealthStatusDegraded,
+		},
+		{
+			name:   "no Ready condition is Progressing",
+			status: map[string]any{"observedGeneration": int64(2)},
+			want:   openchoreov1alpha1.HealthStatusProgressing,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			obj := &unstructured.Unstructured{Object: map[string]any{
+				"apiVersion": "ate.openchoreo.dev/v1alpha1",
+				"kind":       "AteTemplate",
+				"metadata":   map[string]any{"name": "agent", "generation": int64(2)},
+			}}
+			if tt.status != nil {
+				obj.Object["status"] = tt.status
+			}
+			got, err := getAteTemplateHealth(obj)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if got != tt.want {
+				t.Errorf("expected %s, got %s", tt.want, got)
+			}
+		})
+	}
+}
+
+// ─────────────────────────────────────────────────────────────
 // getUnknownResourceHealth
 // ─────────────────────────────────────────────────────────────
 

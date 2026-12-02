@@ -41,6 +41,8 @@ const (
 	appsAPIGroup = "apps"
 	// batchAPIGroup is the API group for Kubernetes batch workload resources
 	batchAPIGroup = "batch"
+	// ateAPIGroup is the API group of the AteTemplate resource
+	ateAPIGroup = "ate.openchoreo.dev"
 
 	// Kubernetes resource kind constants
 	kindDeployment  = "Deployment"
@@ -48,6 +50,7 @@ const (
 	kindDaemonSet   = "DaemonSet"
 	kindJob         = "Job"
 	kindCronJob     = "CronJob"
+	kindAteTemplate = "AteTemplate"
 )
 
 // ResourceStatusSummary aggregates health status counts for resources
@@ -125,6 +128,9 @@ func setResourcesReadyFromStatuses(
 
 	case WorkloadTypeJob:
 		ready, reason, message = evaluateJobStatus(statuses, workloadType)
+
+	case WorkloadTypeAte:
+		ready, reason, message = evaluateDeploymentStatus(statuses, workloadType)
 
 	case WorkloadTypeProxy:
 		// Proxy components are generic resources without traditional workload semantics
@@ -280,6 +286,8 @@ func isPrimaryWorkload(gvk schema.GroupVersionKind, workloadType WorkloadType) b
 		return gvk.Group == batchAPIGroup && gvk.Kind == kindCronJob
 	case WorkloadTypeJob:
 		return gvk.Group == batchAPIGroup && gvk.Kind == kindJob
+	case WorkloadTypeAte:
+		return gvk.Group == ateAPIGroup && gvk.Kind == kindAteTemplate
 	default:
 		return false
 	}
