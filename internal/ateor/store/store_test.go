@@ -1,0 +1,219 @@
+// Copyright 2026 The OpenChoreo Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package store
+
+import (
+	"context"
+	"errors"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	atev1alpha1 "github.com/openchoreo/openchoreo/api/ate/v1alpha1"
+)
+
+// These tests are skipped unless ATEOR_TEST_POSTGRES_DSN names a database they may write to.
+func open(t *testing.T) *Store {
+	t.Helper()
+	dsn := os.Getenv("ATEOR_TEST_POSTGRES_DSN")
+	if dsn == "" {
+		t.Skip("ATEOR_TEST_POSTGRES_DSN is not set")
+	}
+	s, err := Open(context.Background(), dsn)
+	require.NoError(t, err)
+	t.Cleanup(s.Close)
+	return s
+}
+
+func seedAgent(t *testing.T, s *Store, idle time.Duration) Agent {
+	t.Helper()
+	ctx := context.Background()
+	a := Agent{UID: uuid.NewString(), Namespace: "ns-" + uuid.NewString()[:8], Name: "notes", Atespace: "as-" + uuid.NewString()[:8]}
+	a.Hosts = []string{"notes." + a.Namespace}
+	require.NoError(t, s.UpsertAgent(ctx, a))
+	_, err := s.EnsureRevision(ctx, Revision{AgentUID: a.UID, Revision: "r-1", ActorTemplate: "tpl-r-1",
+		Spec: RevisionSpec{SleepTrigger: atev1alpha1.SleepTriggerIdle, IdleAfter: idle}})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = s.DeleteAgent(context.Background(), a.UID) })
+	return a
+}
+
+func TestAgentAndRevision(t *testing.T) {
+	s := open(t)
+	ctx := context.Background()
+	a := seedAgent(t, s, time.Minute)
+
+	got, err := s.AgentByHost(ctx, a.Hosts[0])
+	require.NoError(t, err)
+	assert.Equal(t, a.UID, got.UID)
+	_, err = s.AgentByHost(ctx, "nothing."+a.Namespace)
+	assert.ErrorIs(t, err, ErrNotFound)
+
+	_, _, err = s.CreateSession(ctx, a.UID, "component:web", "req-1", "replica-1", time.Minute)
+	assert.ErrorIs(t, err, ErrNoRevision, "a revision that is still building starts no session")
+
+	require.NoError(t, s.UpdateRevision(ctx, a.UID, "r-1", RevisionReady, "uid-1", "", 0))
+	require.NoError(t, s.SetReadyRevision(ctx, a.UID, "r-1"))
+	rev, err := s.Revision(ctx, a.UID, "r-1")
+	require.NoError(t, err)
+	assert.Equal(t, RevisionReady, rev.State)
+	assert.Equal(t, time.Minute, rev.Spec.IdleAfter)
+
+	// A host two agents claim leads to neither.
+	other := seedAgent(t, s, time.Minute)
+	other.Hosts = a.Hosts
+	require.NoError(t, s.UpsertAgent(ctx, other))
+	_, err = s.AgentByHost(ctx, a.Hosts[0])
+	assert.ErrorIs(t, err, ErrNotFound)
+}
+
+func readyAgent(t *testing.T, s *Store, idle time.Duration) Agent {
+	t.Helper()
+	ctx := context.Background()
+	a := seedAgent(t, s, idle)
+	require.NoError(t, s.UpdateRevision(ctx, a.UID, "r-1", RevisionReady, "uid-1", "", 0))
+	require.NoError(t, s.SetReadyRevision(ctx, a.UID, "r-1"))
+	return a
+}
+
+func TestCreateSessionIsIdempotent(t *testing.T) {
+	s := open(t)
+	ctx := context.Background()
+	a := readyAgent(t, s, time.Minute)
+
+	const callers = 8
+	ids := make([]string, callers)
+	created := make([]bool, callers)
+	var wg sync.WaitGroup
+	for i := range callers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			session, ok, err := s.CreateSession(ctx, a.UID, "component:web", "req-1", "replica-1", time.Minute)
+			if assert.NoError(t, err) {
+				ids[i], created[i] = session.ID, ok
+			}
+		}()
+	}
+	wg.Wait()
+	made := 0
+	for i := range callers {
+		assert.Equal(t, ids[0], ids[i], "every caller gets the same session")
+		if created[i] {
+			made++
+		}
+	}
+	assert.Equal(t, 1, made, "exactly one caller made it")
+
+	session, err := s.Session(ctx, ids[0])
+	require.NoError(t, err)
+	assert.Equal(t, SessionCreating, session.State)
+	assert.True(t, session.Claimed)
+	assert.Equal(t, a.Atespace, session.Atespace)
+
+	assert.ErrorIs(t, s.SetReady(ctx, session.ID, "someone-else", "actor-uid"), ErrClaimLost)
+	session, _ = s.Session(ctx, session.ID)
+	assert.Equal(t, SessionCreating, session.State, "only the claim's holder can finish the create")
+	require.NoError(t, s.SetReady(ctx, session.ID, "replica-1", "actor-uid"))
+	session, _ = s.Session(ctx, session.ID)
+	assert.Equal(t, SessionReady, session.State)
+	assert.False(t, session.Claimed)
+
+	_, err = s.Session(ctx, "not-a-uuid")
+	assert.ErrorIs(t, err, ErrNotFound)
+}
+
+func TestNoSessionOnADeletingAgent(t *testing.T) {
+	s := open(t)
+	ctx := context.Background()
+	a := readyAgent(t, s, time.Minute)
+	require.NoError(t, s.MarkRevisionsDeleting(ctx, a.UID))
+	_, _, err := s.CreateSession(ctx, a.UID, "component:web", "req-1", "replica-1", time.Minute)
+	assert.True(t, errors.Is(err, ErrNoRevision))
+}
+
+func TestClaimsAndIdle(t *testing.T) {
+	s := open(t)
+	ctx := context.Background()
+	a := readyAgent(t, s, time.Second)
+	session, _, err := s.CreateSession(ctx, a.UID, "component:web", "req-1", "replica-1", time.Minute)
+	require.NoError(t, err)
+	require.NoError(t, s.SetReady(ctx, session.ID, "replica-1", "actor-uid"))
+	id := session.ID
+
+	ok, err := s.Touch(ctx, id)
+	require.NoError(t, err)
+	assert.True(t, ok)
+
+	idle, err := s.IdleSessions(ctx, 10)
+	require.NoError(t, err)
+	assert.NotContains(t, sessionIDs(idle), id, "a session just used is not idle")
+
+	time.Sleep(1500 * time.Millisecond)
+	idle, err = s.IdleSessions(ctx, 1000)
+	require.NoError(t, err)
+	require.Contains(t, sessionIDs(idle), id)
+	var mine *IdleSession
+	for _, i := range idle {
+		if i.ID == id {
+			mine = i
+		}
+	}
+
+	// Activity after the sleeper looked wins over the suspend.
+	require.NoError(t, s.Refresh(ctx, []string{id}))
+	ok, err = s.ClaimIdle(ctx, id, "replica-2", time.Minute, mine.LastActivity)
+	require.NoError(t, err)
+	assert.False(t, ok)
+
+	current, _ := s.Session(ctx, id)
+	ok, err = s.ClaimIdle(ctx, id, "replica-2", time.Minute, current.LastActivity)
+	require.NoError(t, err)
+	assert.True(t, ok)
+
+	ok, _ = s.Claim(ctx, id, "replica-3", time.Minute)
+	assert.False(t, ok, "one operation at a time")
+	ok, _ = s.Touch(ctx, id)
+	assert.False(t, ok, "a call waits while the session is being suspended")
+
+	require.NoError(t, s.Release(ctx, id, "replica-3"))
+	ok, _ = s.Touch(ctx, id)
+	assert.False(t, ok, "only the holder releases a claim")
+	require.NoError(t, s.SetAwake(ctx, id, false))
+	require.NoError(t, s.Release(ctx, id, "replica-2"))
+	ok, _ = s.Touch(ctx, id)
+	assert.True(t, ok)
+
+	// A claim lapses by itself.
+	ok, _ = s.Claim(ctx, id, "replica-3", time.Second)
+	assert.True(t, ok)
+	time.Sleep(1200 * time.Millisecond)
+	ok, _ = s.Claim(ctx, id, "replica-4", time.Minute)
+	assert.True(t, ok)
+
+	_, err = s.Session(ctx, strings.ToUpper(id))
+	assert.ErrorIs(t, err, ErrNotFound, "only the form the store writes is a session ID")
+
+	require.NoError(t, s.SetState(ctx, id, SessionDeleted, "gone"))
+	require.NoError(t, s.SetState(ctx, id, SessionLost, "late"))
+	gone, _ := s.Session(ctx, id)
+	assert.Equal(t, SessionDeleted, gone.State, "a deleted session stays deleted")
+	sessions, err := s.Sessions(ctx, a.UID)
+	require.NoError(t, err)
+	assert.Empty(t, sessions)
+}
+
+func sessionIDs(idle []*IdleSession) []string {
+	ids := make([]string, 0, len(idle))
+	for _, i := range idle {
+		ids = append(ids, i.ID)
+	}
+	return ids
+}

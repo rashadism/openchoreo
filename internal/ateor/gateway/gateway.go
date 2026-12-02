@@ -1,0 +1,292 @@
+// Copyright 2026 The OpenChoreo Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// Package gateway is ateor-gateway, the front door of every agent.
+package gateway
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/http/httputil"
+	"net/netip"
+	"net/url"
+	"strings"
+	"time"
+
+	ateapi "go.ate.dev/substrate/api/ateapi/v1"
+
+	"github.com/openchoreo/openchoreo/internal/ateor/store"
+	"github.com/openchoreo/openchoreo/internal/labels"
+)
+
+const (
+	// SessionHeader carries the session a call is for.
+	SessionHeader = "X-Session-Id"
+	// targetHeader tells Substrate's router which actor a call is for.
+	targetHeader = "Ate-Target-Actor"
+
+	// apiPrefix is the part of an agent's address the gateway answers itself.
+	apiPrefix = "/_ate/v1/"
+)
+
+type Config struct {
+	// ReplicaID names this replica as the holder of a session claim.
+	ReplicaID     string
+	ClusterDomain string
+	// SelfHost is the gateway's own Service name, where an agent manages its own session.
+	SelfHost string
+	Router   *url.URL
+	// CallAudience is for an agent's call to another agent, SessionAudience for its call to the gateway.
+	CallAudience    string
+	SessionAudience string
+	// CredentialProvider is the host and class of Substrate's credential provider, as in "k8s.io/default".
+	CredentialProvider string
+	Egress             EgressGateway
+
+	ClaimTTL       time.Duration
+	CreateTimeout  time.Duration
+	SuspendTimeout time.Duration
+	SleepInterval  time.Duration
+}
+
+type Substrate interface {
+	GetActor(ctx context.Context, atespace, name string) (*ateapi.Actor, error)
+	CreateActor(ctx context.Context, atespace, name, template string) (*ateapi.Actor, error)
+	DeleteActor(ctx context.Context, atespace, name string) error
+	SuspendActor(ctx context.Context, atespace, name string) (*ateapi.Actor, error)
+	ResumeActor(ctx context.Context, atespace, name string) (*ateapi.Actor, error)
+	SetEgressPolicy(ctx context.Context, atespace, name string, rules []*ateapi.EgressRule) error
+}
+
+type Store interface {
+	AgentByHost(ctx context.Context, host string) (*store.Agent, error)
+	Agent(ctx context.Context, uid string) (*store.Agent, error)
+	Revision(ctx context.Context, agentUID, revision string) (*store.Revision, error)
+	CreateSession(ctx context.Context, agentUID, creator, requestID, owner string,
+		claim time.Duration) (*store.Session, bool, error)
+	Session(ctx context.Context, id string) (*store.Session, error)
+	Claim(ctx context.Context, id, owner string, claim time.Duration) (bool, error)
+	ClaimIdle(ctx context.Context, id, owner string, claim time.Duration, before time.Time) (bool, error)
+	Release(ctx context.Context, id, owner string) error
+	SetReady(ctx context.Context, id, owner, actorUID string) error
+	SetState(ctx context.Context, id string, state store.SessionState, message string) error
+	Touch(ctx context.Context, id string) (bool, error)
+	Refresh(ctx context.Context, ids []string) error
+	Postpone(ctx context.Context, id string) error
+	SetAwake(ctx context.Context, id string, awake bool) error
+	MarkBusy(ctx context.Context, id string) (time.Time, error)
+	IdleSessions(ctx context.Context, limit int) ([]*store.IdleSession, error)
+	Ping(ctx context.Context) error
+}
+
+type PodLookup interface {
+	Lookup(ctx context.Context, addr netip.Addr) (*Pod, error)
+	Synced() bool
+}
+
+type Gateway struct {
+	cfg       Config
+	store     Store
+	substrate Substrate
+	pods      PodLookup
+	tokens    *TokenVerifier
+	agents    agentCache
+	activity  *activity
+	proxy     *httputil.ReverseProxy
+	upgrades  *httputil.ReverseProxy
+	router    *http.Client
+	// selfSuspends bounds the suspends that run after their request has ended.
+	selfSuspends chan struct{}
+	log          *slog.Logger
+}
+
+const maxSelfSuspends = 64
+
+// noRedirects makes a client hand back a redirect instead of following it.
+func noRedirects(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+
+// New takes transport for HTTP/2 to Substrate's router and upgradeTransport for HTTP/1.1.
+func New(cfg Config, st Store, ate Substrate, pods PodLookup, tokens *TokenVerifier,
+	transport, upgradeTransport http.RoundTripper, logger *slog.Logger) *Gateway {
+	g := &Gateway{
+		cfg:          cfg,
+		store:        st,
+		substrate:    ate,
+		pods:         pods,
+		tokens:       tokens,
+		activity:     newActivity(),
+		router:       &http.Client{Transport: transport, CheckRedirect: noRedirects},
+		selfSuspends: make(chan struct{}, maxSelfSuspends),
+		log:          logger,
+	}
+	g.agents.lookup = st.AgentByHost
+	g.proxy = g.newProxy(transport)
+	g.upgrades = g.newProxy(upgradeTransport)
+	return g
+}
+
+// caller is who a request comes from: a component's pod, or an actor.
+type caller struct {
+	namespace string
+	pod       string
+	component string
+	actor     *Actor
+}
+
+func (c *caller) String() string {
+	switch {
+	case c.actor != nil:
+		return "actor:" + c.actor.Atespace + "/" + c.actor.Name
+	case c.component != "":
+		return "component:" + c.component
+	}
+	return "pod:" + c.namespace + "/" + c.pod
+}
+
+type apiError struct {
+	status  int
+	code    string
+	message string
+}
+
+func (e *apiError) Error() string { return e.message }
+
+var (
+	errNotReady = &apiError{http.StatusServiceUnavailable, "UNAVAILABLE", "The gateway is not ready."}
+	// errNoAgent answers both an unknown host and an agent of another project,
+	// so a caller cannot probe for agents it may not call.
+	errNoAgent   = &apiError{http.StatusNotFound, "AGENT_NOT_FOUND", "No agent at this address for this caller."}
+	errNoCaller  = &apiError{http.StatusForbidden, "CALLER_UNKNOWN", "The caller could not be identified."}
+	errNoToken   = &apiError{http.StatusUnauthorized, "ACTOR_TOKEN_REQUIRED", "Send the " + ActorTokenHeader + " header on calls from an agent."}
+	errNoSession = &apiError{http.StatusNotFound, "SESSION_NOT_FOUND", "No such session for this agent."}
+)
+
+func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodConnect || r.Method == http.MethodTrace || r.URL.Path == "*" {
+		g.fail(w, r, &apiError{http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Method not allowed."})
+		return
+	}
+	from, selfCall, err := g.identify(r)
+	if err != nil {
+		g.fail(w, r, err)
+		return
+	}
+	if selfCall {
+		g.serveSelf(w, r, from)
+		return
+	}
+	agent, err := g.agentFor(r, from)
+	if err != nil {
+		g.fail(w, r, err)
+		return
+	}
+	if rest, ok := strings.CutPrefix(r.URL.Path, apiPrefix); ok {
+		g.serveAPI(w, r, agent, from, rest)
+		return
+	}
+	g.forward(w, r, agent)
+}
+
+// identify uses the TCP peer address alone: no header can name a caller.
+func (g *Gateway) identify(r *http.Request) (from *caller, selfCall bool, err error) {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return nil, false, errNoCaller
+	}
+	addr, err := netip.ParseAddr(host)
+	if err != nil {
+		return nil, false, errNoCaller
+	}
+	pod, err := g.pods.Lookup(r.Context(), addr)
+	switch {
+	case errors.Is(err, errUnknownCaller):
+		return nil, false, errNoCaller
+	case err != nil:
+		g.log.Warn("Caller lookup failed", "error", err)
+		return nil, false, errNotReady
+	}
+	selfCall = hostOnly(r.Host) == g.cfg.SelfHost
+	if !g.cfg.Egress.matches(pod) {
+		if selfCall {
+			return nil, false, errNoAgent
+		}
+		return &caller{namespace: pod.Namespace, pod: pod.Name, component: pod.Labels[labels.LabelKeyComponentUID]}, false, nil
+	}
+
+	token := r.Header.Get(ActorTokenHeader)
+	if token == "" {
+		return nil, false, errNoToken
+	}
+	audience := g.cfg.CallAudience
+	if selfCall {
+		audience = g.cfg.SessionAudience
+	}
+	actor, err := g.tokens.Verify(r.Context(), token, audience)
+	if err != nil {
+		g.log.Info("Rejected an actor token", "error", err)
+		return nil, false, errNoToken
+	}
+	return &caller{actor: actor}, selfCall, nil
+}
+
+func hostOnly(host string) string {
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	return strings.TrimSuffix(strings.ToLower(host), ".")
+}
+
+// agentFor refuses an agent outside the caller's project environment.
+func (g *Gateway) agentFor(r *http.Request, from *caller) (*store.Agent, error) {
+	host, ok := serviceHost(r.Host, from.namespace, g.cfg.ClusterDomain)
+	if !ok {
+		return nil, errNoAgent
+	}
+	// A pod can only use agents of its own namespace, so other hosts are refused before any lookup.
+	if from.actor == nil && !strings.HasSuffix(host, "."+from.namespace) {
+		return nil, errNoAgent
+	}
+	agent, err := g.agents.get(r.Context(), host)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, errNoAgent
+	}
+	if err != nil {
+		g.log.Error("Agent lookup failed", "error", err)
+		return nil, errNotReady
+	}
+	if from.actor != nil {
+		if from.actor.Atespace != agent.Atespace {
+			return nil, errNoAgent
+		}
+	} else if from.namespace != agent.Namespace {
+		return nil, errNoAgent
+	}
+	return agent, nil
+}
+
+func (g *Gateway) fail(w http.ResponseWriter, r *http.Request, err error) {
+	var api *apiError
+	if !errors.As(err, &api) {
+		g.log.Error("Request failed", "error", err, "path", r.URL.Path)
+		api = &apiError{http.StatusInternalServerError, "INTERNAL", "The gateway could not handle the request."}
+	}
+	writeJSON(w, api.status, map[string]any{"error": map[string]string{"code": api.code, "message": api.message}})
+}
+
+func writeJSON(w http.ResponseWriter, status int, body any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(body)
+}
+
+// Ready reports whether the pod cache is full and the database answers.
+func (g *Gateway) Ready(ctx context.Context) error {
+	if !g.pods.Synced() {
+		return errNotSynced
+	}
+	return g.store.Ping(ctx)
+}
