@@ -1,0 +1,16 @@
+# Every agent's Service is an ExternalName alias of this one, so this is the port agents are called on.
+apiVersion: v1
+kind: Service
+metadata:
+  name: ateor-gateway
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ateor.labels" . | nindent 4 }}
+    app.kubernetes.io/component: gateway
+spec:
+  selector:
+    app: ateor-gateway
+  ports:
+  - name: http
+    port: 80
+    targetPort: http

@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Local setup: a k3d cluster with Agent Substrate and OpenChoreo side by side.
-# Creates the cluster, installs Agent Substrate, then hands over to
-# install/k3d/k3d-install.sh, which skips cluster creation and installs OpenChoreo.
+# Local setup: a k3d cluster with Agent Substrate, OpenChoreo and this chart.
 
 # Agent Substrate's charts and images, built from agent-substrate/substrate#4149.
 SUBSTRATE_REGISTRY="${SUBSTRATE_REGISTRY:-ghcr.io/rashadism/substrate}"
@@ -16,21 +14,27 @@ KUBECTL_ATE_VERSION="v1.0.1"
 CLUSTER_NAME="${CLUSTER_NAME:-openchoreo}"
 SYSTEM_NS="ate-system"
 PODCERT_NS="podcertificate-controller-system"
+ATEOR_NS="openchoreo-agent-substrate"
+CONTROL_PLANE_NS="openchoreo-control-plane"
+IMAGE_PREFIX="cr.openchoreo.dev/openchoreo"
+IMAGE_TAG="latest-dev"
 # OpenChoreo's workflow plane registry, as the host and the cluster see it.
 REGISTRY_IN_CLUSTER="host.k3d.internal:10082"
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)"
 K3D_INSTALL="${ROOT}/install/k3d/k3d-install.sh"
 K3D_CONFIG="${ROOT}/install/k3d/single-cluster/config.yaml"
+CHART="${ROOT}/install/helm/agent-substrate-or"
 CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/openchoreo/agent-substrate"
 
 usage() {
     cat <<EOF
 Usage: install.sh [OPTIONS]
 
-Creates the k3d cluster, installs Agent Substrate, then installs OpenChoreo.
-Every option is passed on to install/k3d/k3d-install.sh; --with-build is
-needed to run agents from locally built images.
+Creates the k3d cluster, installs Agent Substrate and OpenChoreo, then builds
+and installs this chart from the checkout. Every option is passed on to
+install/k3d/k3d-install.sh; --with-build is needed to run agents from locally
+built images.
 
   --cluster-name NAME     k3d cluster name (default: openchoreo)
   -h, --help              Show this help
@@ -63,7 +67,7 @@ ate() { "$ATE" --context "k3d-${CLUSTER_NAME}" "$@"; }
 
 require_tools() {
     local missing=()
-    for t in k3d kubectl helm docker curl jq openssl; do
+    for t in k3d kubectl helm docker curl jq openssl make go; do
         command -v "$t" >/dev/null 2>&1 || missing+=("$t")
     done
     [[ ${#missing[@]} -eq 0 ]] || fail "missing required tools: ${missing[*]}"
@@ -259,18 +263,84 @@ EOF
         --set postgres.readWriteConnectionStringSecretRef.name=substrate-postgres-readwrite \
         --set postgres.ownerConnectionStringSecretRef.name=substrate-postgres-owner \
         --set ateApi.snapshotLocation=gs://ate-snapshots/ \
-        --set "atenetRouter.ingressAllowedSPIFFEIDs={spiffe://cluster.local/ns/${SYSTEM_NS}/sa/atenet-client}"
+        --set "atenetRouter.ingressAllowedSPIFFEIDs={spiffe://cluster.local/ns/${SYSTEM_NS}/sa/atenet-client,spiffe://cluster.local/ns/${ATEOR_NS}/sa/ateor-gateway}" \
+        --set "ateApi.authorization.bootstrapOwners={system:serviceaccount:${SYSTEM_NS}:ate-client,spiffe://cluster.local/ns/${ATEOR_NS}/sa/ateor-controller}"
     $KUBECTL -n "$SYSTEM_NS" rollout status daemonset/atelet --timeout=5m
     $KUBECTL -n "$SYSTEM_NS" wait deployment --all --for=condition=Available --timeout=10m
+}
+
+# k3d-install.sh cannot be run over a finished install, so it is skipped then.
+install_openchoreo() {
+    if $HELM status openchoreo-data-plane -n openchoreo-data-plane >/dev/null 2>&1; then
+        info "OpenChoreo is already installed, skipping"
+        return 0
+    fi
+    "$K3D_INSTALL" --cluster-name "$CLUSTER_NAME" ${args[@]+"${args[@]}"}
+}
+
+# The released control plane does not know the ate workload type yet, so its
+# CRDs and controller manager come from the checkout.
+update_control_plane() {
+    step "Updating the OpenChoreo control plane from the checkout"
+    local crd
+    for crd in components componenttypes clustercomponenttypes componentreleases; do
+        $KUBECTL apply --server-side --force-conflicts \
+            -f "${ROOT}/install/helm/openchoreo-control-plane/crds/openchoreo.dev_${crd}.yaml" >/dev/null
+    done
+    build_images controller
+    $KUBECTL -n "$CONTROL_PLANE_NS" rollout restart deployment/controller-manager
+    $KUBECTL -n "$CONTROL_PLANE_NS" rollout status deployment/controller-manager --timeout=5m
+}
+
+build_images() {
+    local name images=()
+    for name in "$@"; do
+        make -C "$ROOT" --no-print-directory "docker.build.${name}" TAG="$IMAGE_TAG" IMAGE_REPO_PREFIX="$IMAGE_PREFIX"
+        images+=("${IMAGE_PREFIX}/${name}:${IMAGE_TAG}")
+    done
+    k3d image import "${images[@]}" --cluster "$CLUSTER_NAME"
+}
+
+# A throwaway database: its data does not survive the pod.
+install_ateor_postgres() {
+    if ! $KUBECTL -n "$ATEOR_NS" get secret ateor-postgres >/dev/null 2>&1; then
+        local password
+        password="$(openssl rand -hex 16)"
+        $KUBECTL -n "$ATEOR_NS" create secret generic ateor-postgres \
+            --from-literal=password="$password" \
+            --from-literal=connection-string="postgres://ateor:${password}@ateor-postgres.${ATEOR_NS}.svc:5432/ateor?sslmode=disable"
+    fi
+    $KUBECTL -n "$ATEOR_NS" apply -f "${CHART}/local/postgres.yaml"
+    $KUBECTL -n "$ATEOR_NS" rollout status deployment/ateor-postgres --timeout=5m
+}
+
+install_chart() {
+    step "Installing agent-substrate-or from the checkout"
+    $KUBECTL create namespace "$ATEOR_NS" --dry-run=client -o yaml | $KUBECTL apply -f -
+    # Agent Substrate's API admits only namespaces that carry this label.
+    $KUBECTL label namespace "$ATEOR_NS" ate.dev/api-access=true --overwrite
+    install_ateor_postgres
+    build_images ateor-controller ateor-gateway
+    # Helm installs a chart's CRDs once and never updates them.
+    $KUBECTL apply --server-side --force-conflicts -f "${CHART}/crds/" >/dev/null
+    $HELM upgrade --install agent-substrate-or "$CHART" --namespace "$ATEOR_NS" \
+        --set postgres.connectionStringSecretRef.name=ateor-postgres --wait --timeout 5m
+    $KUBECTL -n "$ATEOR_NS" rollout restart deployment/ateor-controller deployment/ateor-gateway
+    $KUBECTL -n "$ATEOR_NS" rollout status deployment/ateor-controller --timeout=5m
+    $KUBECTL -n "$ATEOR_NS" rollout status deployment/ateor-gateway --timeout=5m
+    $KUBECTL apply -f "${CHART}/samples/platform/"
 }
 
 main() {
     require_tools
     create_cluster
     install_substrate
-    "$K3D_INSTALL" --cluster-name "$CLUSTER_NAME" ${args[@]+"${args[@]}"}
+    install_openchoreo
+    update_control_plane
+    install_chart
     echo ""
     info "Agent Substrate: ${SUBSTRATE_TAG} in namespace ${SYSTEM_NS}"
+    info "This chart:      namespace ${ATEOR_NS}"
     info "kubectl-ate:     ${ATE}"
 }
 

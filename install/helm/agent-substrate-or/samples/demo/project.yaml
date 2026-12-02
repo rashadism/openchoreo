@@ -1,0 +1,28 @@
+apiVersion: openchoreo.dev/v1alpha1
+kind: Project
+metadata:
+  name: agents-demo
+  namespace: default
+  annotations:
+    openchoreo.dev/display-name: Agents demo
+spec:
+  deploymentPipelineRef:
+    name: default
+  type:
+    kind: ClusterProjectType
+    name: with-agents
+---
+apiVersion: openchoreo.dev/v1alpha1
+kind: ProjectReleaseBinding
+metadata:
+  name: agents-demo-development
+  namespace: default
+  labels:
+    openchoreo.dev/project: agents-demo
+    openchoreo.dev/environment: development
+spec:
+  owner:
+    projectName: agents-demo
+  environment: development
+  environmentConfigs:
+    workerPoolSize: 1

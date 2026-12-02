@@ -1,0 +1,35 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ateor-gateway
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ateor.labels" . | nindent 4 }}
+    app.kubernetes.io/component: gateway
+---
+# The gateway identifies a caller by finding the pod its address belongs to.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: ateor-gateway-{{ .Release.Namespace }}
+  labels:
+    {{- include "ateor.labels" . | nindent 4 }}
+rules:
+- apiGroups: [""]
+  resources: ["pods"]
+  verbs: ["list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: ateor-gateway-{{ .Release.Namespace }}
+  labels:
+    {{- include "ateor.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: ateor-gateway-{{ .Release.Namespace }}
+subjects:
+- kind: ServiceAccount
+  name: ateor-gateway
+  namespace: {{ .Release.Namespace }}

@@ -1,0 +1,22 @@
+apiVersion: v2
+name: agent-substrate-or
+description: Runs stateful, per-session workloads such as agents on Agent Substrate, managed through OpenChoreo
+type: application
+kubeVersion: ">=1.37.0-0"
+
+# Version strategy: latest-dev for development, replaced by CI for releases
+version: 0.0.0-latest-dev
+appVersion: "latest-dev"
+
+home: https://github.com/openchoreo/openchoreo
+icon: https://openchoreo.dev/img/openchoreo-logo.svg
+sources:
+  - https://github.com/openchoreo/openchoreo
+keywords:
+  - openchoreo
+  - agent-substrate
+  - agents
+  - data-plane
+maintainers:
+  - name: OpenChoreo Team
+    url: https://github.com/openchoreo/openchoreo

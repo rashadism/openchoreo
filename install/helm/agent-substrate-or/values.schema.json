@@ -1,0 +1,403 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "properties": {
+    "clusterAgent": {
+      "additionalProperties": false,
+      "description": "The data plane's cluster agent, which applies AteTemplates and worker pools",
+      "properties": {
+        "serviceAccount": {
+          "additionalProperties": false,
+          "description": "ServiceAccount the cluster agent runs as",
+          "properties": {
+            "name": {
+              "default": "cluster-agent-dataplane",
+              "title": "name",
+              "type": "string"
+            },
+            "namespace": {
+              "default": "openchoreo-data-plane",
+              "title": "namespace",
+              "type": "string"
+            }
+          },
+          "required": [],
+          "title": "serviceAccount",
+          "type": "object"
+        }
+      },
+      "required": [],
+      "title": "clusterAgent",
+      "type": "object"
+    },
+    "controller": {
+      "additionalProperties": false,
+      "description": "ateor-controller turns AteTemplates into atespaces and actor templates",
+      "properties": {
+        "image": {
+          "additionalProperties": false,
+          "properties": {
+            "digest": {
+              "default": "",
+              "description": "Image digest, such as sha256:abc. When set it is used in place of the tag.",
+              "title": "digest",
+              "type": "string"
+            },
+            "pullPolicy": {
+              "default": "IfNotPresent",
+              "enum": [
+                "Always",
+                "IfNotPresent",
+                "Never"
+              ],
+              "required": [],
+              "title": "pullPolicy"
+            },
+            "repository": {
+              "default": "cr.openchoreo.dev/openchoreo/ateor-controller",
+              "title": "repository",
+              "type": "string"
+            },
+            "tag": {
+              "default": "",
+              "description": "Image tag. Empty uses the chart's appVersion.",
+              "title": "tag",
+              "type": "string"
+            }
+          },
+          "required": [],
+          "title": "image",
+          "type": "object"
+        },
+        "replicas": {
+          "default": 1,
+          "minimum": 1,
+          "title": "replicas",
+          "type": "integer"
+        },
+        "resources": {
+          "additionalProperties": true,
+          "properties": {
+            "limits": {
+              "additionalProperties": false,
+              "properties": {
+                "memory": {
+                  "default": "256Mi",
+                  "title": "memory",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "memory"
+              ],
+              "title": "limits",
+              "type": "object"
+            },
+            "requests": {
+              "additionalProperties": false,
+              "properties": {
+                "cpu": {
+                  "default": "50m",
+                  "title": "cpu",
+                  "type": "string"
+                },
+                "memory": {
+                  "default": "64Mi",
+                  "title": "memory",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "cpu",
+                "memory"
+              ],
+              "title": "requests",
+              "type": "object"
+            }
+          },
+          "required": [
+            "requests",
+            "limits"
+          ],
+          "title": "resources",
+          "type": "object"
+        }
+      },
+      "required": [],
+      "title": "controller",
+      "type": "object"
+    },
+    "gateway": {
+      "additionalProperties": false,
+      "description": "ateor-gateway is the front door of every agent",
+      "properties": {
+        "image": {
+          "additionalProperties": false,
+          "properties": {
+            "digest": {
+              "default": "",
+              "description": "Image digest, such as sha256:abc. When set it is used in place of the tag.",
+              "title": "digest",
+              "type": "string"
+            },
+            "pullPolicy": {
+              "default": "IfNotPresent",
+              "enum": [
+                "Always",
+                "IfNotPresent",
+                "Never"
+              ],
+              "required": [],
+              "title": "pullPolicy"
+            },
+            "repository": {
+              "default": "cr.openchoreo.dev/openchoreo/ateor-gateway",
+              "title": "repository",
+              "type": "string"
+            },
+            "tag": {
+              "default": "",
+              "description": "Image tag. Empty uses the chart's appVersion.",
+              "title": "tag",
+              "type": "string"
+            }
+          },
+          "required": [],
+          "title": "image",
+          "type": "object"
+        },
+        "replicas": {
+          "default": 1,
+          "minimum": 1,
+          "title": "replicas",
+          "type": "integer"
+        },
+        "resources": {
+          "additionalProperties": true,
+          "properties": {
+            "limits": {
+              "additionalProperties": false,
+              "properties": {
+                "memory": {
+                  "default": "512Mi",
+                  "title": "memory",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "memory"
+              ],
+              "title": "limits",
+              "type": "object"
+            },
+            "requests": {
+              "additionalProperties": false,
+              "properties": {
+                "cpu": {
+                  "default": "100m",
+                  "title": "cpu",
+                  "type": "string"
+                },
+                "memory": {
+                  "default": "128Mi",
+                  "title": "memory",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "cpu",
+                "memory"
+              ],
+              "title": "requests",
+              "type": "object"
+            }
+          },
+          "required": [
+            "requests",
+            "limits"
+          ],
+          "title": "resources",
+          "type": "object"
+        }
+      },
+      "required": [],
+      "title": "gateway",
+      "type": "object"
+    },
+    "global": {
+      "additionalProperties": false,
+      "description": "Values shared by both components",
+      "properties": {
+        "commonLabels": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "description": "Labels added to every resource of this chart",
+          "required": [],
+          "title": "commonLabels",
+          "type": "object"
+        },
+        "imagePullSecrets": {
+          "default": [],
+          "description": "Image pull secrets for both components",
+          "items": {
+            "required": [],
+            "type": "object"
+          },
+          "title": "imagePullSecrets",
+          "type": "array"
+        }
+      },
+      "required": [],
+      "title": "global",
+      "type": "object"
+    },
+    "kubernetesClusterDomain": {
+      "default": "cluster.local",
+      "description": "The cluster's DNS domain",
+      "title": "kubernetesClusterDomain",
+      "type": "string"
+    },
+    "networkPolicy": {
+      "additionalProperties": false,
+      "description": "Network policies for both components",
+      "properties": {
+        "enabled": {
+          "default": true,
+          "description": "Admit only callers on the gateway's port, and nothing into the controller",
+          "title": "enabled",
+          "type": "boolean"
+        }
+      },
+      "required": [],
+      "title": "networkPolicy",
+      "type": "object"
+    },
+    "postgres": {
+      "additionalProperties": false,
+      "description": "The Postgres database that holds agents, revisions and sessions",
+      "properties": {
+        "connectionStringSecretRef": {
+          "additionalProperties": false,
+          "description": "Secret in the release namespace that holds the connection string, for example postgres://user:password@host:5432/db?sslmode=verify-full",
+          "properties": {
+            "key": {
+              "default": "connection-string",
+              "description": "Key of the connection string in the Secret",
+              "title": "key",
+              "type": "string"
+            },
+            "name": {
+              "default": "",
+              "description": "Name of the Secret. Required.",
+              "title": "name",
+              "type": "string"
+            }
+          },
+          "required": [],
+          "title": "connectionStringSecretRef",
+          "type": "object"
+        }
+      },
+      "required": [],
+      "title": "postgres",
+      "type": "object"
+    },
+    "substrate": {
+      "additionalProperties": false,
+      "description": "Where the Agent Substrate install is and how to reach it",
+      "properties": {
+        "actorTokenIssuer": {
+          "default": "",
+          "description": "Issuer of actor tokens. Empty uses https://idp.\u003cnamespace\u003e.svc.",
+          "title": "actorTokenIssuer",
+          "type": "string"
+        },
+        "api": {
+          "default": "",
+          "description": "Address of Agent Substrate's API. Empty uses api.\u003cnamespace\u003e.svc:443.",
+          "title": "api",
+          "type": "string"
+        },
+        "credentialProvider": {
+          "additionalProperties": false,
+          "description": "Agent Substrate's credential provider for Kubernetes Secrets. ateor-controller adds one grant per project environment to its policy.",
+          "properties": {
+            "policyConfigMap": {
+              "default": "k8s-credential-provider-namespace-policy",
+              "description": "Name of the provider's policy ConfigMap in the Agent Substrate namespace",
+              "title": "policyConfigMap",
+              "type": "string"
+            },
+            "policyKey": {
+              "default": "namespace-policy.yaml",
+              "description": "Key of the policy file in the ConfigMap",
+              "title": "policyKey",
+              "type": "string"
+            },
+            "uriHost": {
+              "default": "k8s.io/default",
+              "description": "Host and class of the provider in credential URIs",
+              "title": "uriHost",
+              "type": "string"
+            }
+          },
+          "required": [],
+          "title": "credentialProvider",
+          "type": "object"
+        },
+        "egressGatewaySelector": {
+          "default": "app=atenet-egress",
+          "description": "Label selector of the egress gateway's pods in the Agent Substrate namespace",
+          "title": "egressGatewaySelector",
+          "type": "string"
+        },
+        "namespace": {
+          "default": "ate-system",
+          "description": "Namespace Agent Substrate is installed in",
+          "title": "namespace",
+          "type": "string"
+        },
+        "router": {
+          "default": "",
+          "description": "URL of Agent Substrate's router. Empty uses https://atenet-router.\u003cnamespace\u003e.svc:443.",
+          "title": "router",
+          "type": "string"
+        },
+        "signers": {
+          "additionalProperties": false,
+          "description": "Pod certificate signers of the Agent Substrate install",
+          "properties": {
+            "podIdentity": {
+              "default": "podidentity.podcert.ate.dev/identity",
+              "description": "Signer that issues the client certificates both components sign in with",
+              "title": "podIdentity",
+              "type": "string"
+            },
+            "serviceDNS": {
+              "default": "servicedns.podcert.ate.dev/identity",
+              "description": "Signer whose trust bundle verifies Agent Substrate's serving certificates",
+              "title": "serviceDNS",
+              "type": "string"
+            }
+          },
+          "required": [],
+          "title": "signers",
+          "type": "object"
+        },
+        "trustDomain": {
+          "default": "cluster.local",
+          "description": "Trust domain of the identities Agent Substrate's pod certificate signer issues",
+          "title": "trustDomain",
+          "type": "string"
+        }
+      },
+      "required": [],
+      "title": "substrate",
+      "type": "object"
+    }
+  },
+  "required": [],
+  "type": "object"
+}

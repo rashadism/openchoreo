@@ -1,0 +1,93 @@
+# A project type whose projects can hold agents. Each environment gets a pool of Agent Substrate workers.
+apiVersion: openchoreo.dev/v1alpha1
+kind: ClusterProjectType
+metadata:
+  name: with-agents
+  annotations:
+    openchoreo.dev/display-name: Project with agents
+    openchoreo.dev/description: >-
+      Provisions the project namespace and, per environment, a pool of Agent
+      Substrate workers for the project's agents.
+  labels:
+    openchoreo.dev/name: with-agents
+spec:
+  environmentConfigs:
+    openAPIV3Schema:
+      type: object
+      properties:
+        workerPoolSize:
+          type: integer
+          default: 2
+        namespaceLabels:
+          type: object
+          additionalProperties:
+            type: string
+          default: {}
+  validations:
+    - rule: ${environmentConfigs.workerPoolSize >= 1 && environmentConfigs.workerPoolSize <= 20}
+      message: "workerPoolSize must be between 1 and 20."
+  resources:
+    - id: cell-namespace
+      template:
+        apiVersion: v1
+        kind: Namespace
+        metadata:
+          name: ${metadata.namespace}
+          # The platform's labels win: ateor-controller reads the project and environment from them.
+          labels: ${oc_merge(environmentConfigs.namespaceLabels, metadata.labels)}
+
+    # Workers need privileges a project namespace should not allow, so they get a namespace of their own.
+    - id: workers-namespace
+      template:
+        apiVersion: v1
+        kind: Namespace
+        metadata:
+          name: ${oc_dns_label(metadata.namespace, "workers")}
+          labels: |
+            ${oc_merge(metadata.labels, {"pod-security.kubernetes.io/enforce": "privileged"})}
+
+    # ateor-controller pins the project environment's actor templates to the pool with this label.
+    - id: agent-worker-pool
+      template:
+        apiVersion: ate.dev/v1
+        kind: WorkerPool
+        metadata:
+          name: workers
+          namespace: ${oc_dns_label(metadata.namespace, "workers")}
+          labels:
+            ate.openchoreo.dev/atespace: ${metadata.namespace}
+        spec:
+          replicas: ${environmentConfigs.workerPoolSize}
+          # Set this to the worker image of your Agent Substrate install.
+          workerImage: ghcr.io/rashadism/substrate/ateworker-gvisor:pr4149-439b8f003
+          sandboxClasses:
+            - name: gvisor
+          template:
+            labels: ${metadata.labels}
+            resources:
+              requests:
+                cpu: 100m
+                memory: 256Mi
+              limits:
+                cpu: "1"
+                memory: 1Gi
+
+    # An agent's calls to its project's components arrive from Agent Substrate's egress gateway.
+    - id: admit-agent-calls
+      template:
+        apiVersion: networking.k8s.io/v1
+        kind: NetworkPolicy
+        metadata:
+          name: admit-agent-calls
+          namespace: ${metadata.namespace}
+        spec:
+          podSelector: {}
+          policyTypes: [Ingress]
+          ingress:
+            - from:
+                - namespaceSelector:
+                    matchLabels:
+                      kubernetes.io/metadata.name: ate-system
+                  podSelector:
+                    matchLabels:
+                      app: atenet-egress

@@ -1,0 +1,157 @@
+# An agent. Replace <digest> with the digest of the image you pushed.
+apiVersion: openchoreo.dev/v1alpha1
+kind: Component
+metadata:
+  name: notes-agent
+  namespace: default
+spec:
+  owner:
+    projectName: agents-demo
+  autoDeploy: true
+  componentType:
+    kind: ClusterComponentType
+    name: ate/agent
+  parameters:
+    readyProbePath: /readyz
+    sleep:
+      trigger: Idle
+      idleAfter: 30s
+      busyProbePath: /busy
+      maxBusy: 2m
+    egress:
+      - host: example.com
+---
+apiVersion: openchoreo.dev/v1alpha1
+kind: Workload
+metadata:
+  name: notes-agent
+  namespace: default
+spec:
+  owner:
+    projectName: agents-demo
+    componentName: notes-agent
+  endpoints:
+    http:
+      type: HTTP
+      port: 80
+  dependencies:
+    endpoints:
+      - component: greeter
+        name: http
+        visibility: project
+        envBindings:
+          address: GREETER_URL
+      - component: helper-agent
+        name: http
+        visibility: project
+        envBindings:
+          address: HELPER_URL
+  container:
+    image: localhost:10082/session-agent@sha256:<digest>
+    env:
+      - key: GREETING
+        value: hello from notes-agent
+---
+# A second agent, which the first one calls.
+apiVersion: openchoreo.dev/v1alpha1
+kind: Component
+metadata:
+  name: helper-agent
+  namespace: default
+spec:
+  owner:
+    projectName: agents-demo
+  autoDeploy: true
+  componentType:
+    kind: ClusterComponentType
+    name: ate/agent
+  parameters:
+    readyProbePath: /readyz
+    sleep:
+      trigger: Never
+---
+apiVersion: openchoreo.dev/v1alpha1
+kind: Workload
+metadata:
+  name: helper-agent
+  namespace: default
+spec:
+  owner:
+    projectName: agents-demo
+    componentName: helper-agent
+  endpoints:
+    http:
+      type: HTTP
+      port: 80
+  container:
+    image: localhost:10082/session-agent@sha256:<digest>
+    env:
+      - key: GREETING
+        value: hello from helper-agent
+---
+# A regular service in the same project, which the agent calls.
+apiVersion: openchoreo.dev/v1alpha1
+kind: Component
+metadata:
+  name: greeter
+  namespace: default
+spec:
+  owner:
+    projectName: agents-demo
+  autoDeploy: true
+  componentType:
+    kind: ClusterComponentType
+    name: deployment/service
+---
+apiVersion: openchoreo.dev/v1alpha1
+kind: Workload
+metadata:
+  name: greeter
+  namespace: default
+spec:
+  owner:
+    projectName: agents-demo
+    componentName: greeter
+  endpoints:
+    http:
+      type: HTTP
+      port: 9090
+      visibility: [project]
+  container:
+    image: cr.openchoreo.dev/openchoreo/samples/greeter-service:latest
+    command: [./go-greeter]
+    args: ["--port", "9090"]
+---
+# A component that calls the agent. It only sleeps, so calls are made from a shell inside it.
+apiVersion: openchoreo.dev/v1alpha1
+kind: Component
+metadata:
+  name: caller
+  namespace: default
+spec:
+  owner:
+    projectName: agents-demo
+  autoDeploy: true
+  componentType:
+    kind: ClusterComponentType
+    name: deployment/worker
+---
+apiVersion: openchoreo.dev/v1alpha1
+kind: Workload
+metadata:
+  name: caller
+  namespace: default
+spec:
+  owner:
+    projectName: agents-demo
+    componentName: caller
+  dependencies:
+    endpoints:
+      - component: notes-agent
+        name: http
+        visibility: project
+        envBindings:
+          address: AGENT_URL
+  container:
+    image: curlimages/curl:8.11.1
+    command: [sleep, infinity]
