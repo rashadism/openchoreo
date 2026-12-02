@@ -17,6 +17,10 @@ HELM_CONTROLLER_IMAGE_PULL_POLICY ?= Always
 OBSERVABILITY_PLANE_CRDS := \
 	observabilityalertrules
 
+# Define the CRDs that ship in the agent-substrate-or chart, not the control plane's
+AGENT_SUBSTRATE_CRDS := \
+	ate.openchoreo.dev_atetemplates
+
 ##@ Helm
 
 # Define the generation targets for the helm charts that are required for the helm package and push.
@@ -44,8 +48,19 @@ helm-generate.%: yq helm-schema ## Generate helm chart for the specified chart n
 			sed -i.bak "/$$crd/d" $(CHART_PATH)/templates/controller-manager/controller-manager-role.yaml && \
 			rm -f $(CHART_PATH)/templates/controller-manager/controller-manager-role.yaml.bak; \
 		done; \
+		for crd in $(AGENT_SUBSTRATE_CRDS); do \
+			$(call log_info, Removing $$crd CRD from control-plane chart); \
+			rm -f $(CHART_PATH)/crds/$$crd.yaml; \
+		done; \
 		$(call log_info, Generating built-in resource tree rules for control-plane chart); \
 		go run $(PROJECT_DIR)/hack/resource-tree-builtin-rules -output $(CHART_PATH)/files/resource-tree-builtin-rules.yaml || exit 1; \
+		;; \
+	"agent-substrate-or") \
+		$(MAKE) manifests; \
+		for crd in $(AGENT_SUBSTRATE_CRDS); do \
+			$(call log_info, Copying $$crd CRD to agent-substrate-or chart); \
+			cp $(PROJECT_DIR)/config/crd/bases/$$crd.yaml $(CHART_PATH)/crds/$$crd.yaml; \
+		done; \
 		;; \
 	"openchoreo-observability-plane") \
 		$(call log_info, Generating CRDs for observability plane chart); \

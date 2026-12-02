@@ -1,0 +1,66 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ateor-controller
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ateor.labels" . | nindent 4 }}
+    app.kubernetes.io/component: controller
+spec:
+  replicas: {{ .Values.controller.replicas }}
+  selector:
+    matchLabels:
+      app: ateor-controller
+  template:
+    metadata:
+      labels:
+        {{- include "ateor.labels" . | nindent 8 }}
+        app: ateor-controller
+    spec:
+      serviceAccountName: ateor-controller
+      {{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- include "ateor.podSecurityContext" . | nindent 8 }}
+      containers:
+      - name: controller
+        image: {{ include "ateor.image" (dict "root" . "image" .Values.controller.image) | quote }}
+        imagePullPolicy: {{ .Values.controller.image.pullPolicy }}
+        args:
+        - --leader-elect
+        - --substrate-api={{ include "ateor.substrate.api" . }}
+        - --substrate-ca-file=/var/run/substrate/ca.crt
+        - --substrate-client-cert-file=/var/run/substrate/credential-bundle.pem
+        - --gateway-principal={{ include "ateor.principal" (dict "root" . "name" "ateor-gateway") }}
+        - --cluster-domain={{ .Values.kubernetesClusterDomain }}
+        - --grants-configmap-namespace={{ .Values.substrate.namespace }}
+        - --grants-configmap-name={{ .Values.substrate.credentialProvider.policyConfigMap }}
+        - --grants-configmap-key={{ .Values.substrate.credentialProvider.policyKey }}
+        env:
+        {{- include "ateor.postgres.env" . | nindent 8 }}
+        ports:
+        - name: metrics
+          containerPort: 8080
+        - name: health
+          containerPort: 8081
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: health
+          initialDelaySeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /readyz
+            port: health
+        resources:
+          {{- toYaml .Values.controller.resources | nindent 10 }}
+        securityContext:
+          {{- include "ateor.containerSecurityContext" . | nindent 10 }}
+        volumeMounts:
+        - name: substrate
+          mountPath: /var/run/substrate
+          readOnly: true
+      volumes:
+      {{- include "ateor.substrate.volume" . | nindent 6 }}

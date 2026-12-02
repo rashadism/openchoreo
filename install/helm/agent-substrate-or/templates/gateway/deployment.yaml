@@ -1,0 +1,73 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ateor-gateway
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ateor.labels" . | nindent 4 }}
+    app.kubernetes.io/component: gateway
+spec:
+  replicas: {{ .Values.gateway.replicas }}
+  selector:
+    matchLabels:
+      app: ateor-gateway
+  template:
+    metadata:
+      labels:
+        {{- include "ateor.labels" . | nindent 8 }}
+        app: ateor-gateway
+    spec:
+      serviceAccountName: ateor-gateway
+      {{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- include "ateor.podSecurityContext" . | nindent 8 }}
+      terminationGracePeriodSeconds: 60
+      containers:
+      - name: gateway
+        image: {{ include "ateor.image" (dict "root" . "image" .Values.gateway.image) | quote }}
+        imagePullPolicy: {{ .Values.gateway.image.pullPolicy }}
+        args:
+        - --substrate-api={{ include "ateor.substrate.api" . }}
+        - --substrate-router={{ include "ateor.substrate.router" . }}
+        - --substrate-ca-file=/var/run/substrate/ca.crt
+        - --substrate-client-cert-file=/var/run/substrate/credential-bundle.pem
+        - --actor-token-issuer={{ include "ateor.substrate.issuer" . }}
+        - --egress-gateway-namespace={{ .Values.substrate.namespace }}
+        - --egress-gateway-selector={{ .Values.substrate.egressGatewaySelector }}
+        - --credential-provider={{ .Values.substrate.credentialProvider.uriHost }}
+        - --self-host={{ include "ateor.gateway.host" . }}
+        - --cluster-domain={{ .Values.kubernetesClusterDomain }}
+        - --replica-id=$(POD_NAME)
+        env:
+        - name: POD_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+        {{- include "ateor.postgres.env" . | nindent 8 }}
+        ports:
+        - name: http
+          containerPort: 8080
+        - name: health
+          containerPort: 8081
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: health
+          initialDelaySeconds: 5
+        readinessProbe:
+          httpGet:
+            path: /readyz
+            port: health
+        resources:
+          {{- toYaml .Values.gateway.resources | nindent 10 }}
+        securityContext:
+          {{- include "ateor.containerSecurityContext" . | nindent 10 }}
+        volumeMounts:
+        - name: substrate
+          mountPath: /var/run/substrate
+          readOnly: true
+      volumes:
+      {{- include "ateor.substrate.volume" . | nindent 6 }}

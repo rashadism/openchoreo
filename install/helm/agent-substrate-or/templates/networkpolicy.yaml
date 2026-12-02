@@ -1,0 +1,34 @@
+{{- if .Values.networkPolicy.enabled }}
+# Callers come from every project namespace and from Agent Substrate's egress gateway.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ateor-gateway
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ateor.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app: ateor-gateway
+  policyTypes: [Ingress]
+  ingress:
+  - from:
+    - namespaceSelector: {}
+    ports:
+    - port: http
+      protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ateor-controller
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ateor.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app: ateor-controller
+  policyTypes: [Ingress]
+{{- end }}

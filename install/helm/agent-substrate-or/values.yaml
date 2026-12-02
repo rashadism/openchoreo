@@ -1,0 +1,283 @@
+# yaml-language-server: $schema=values.schema.json
+
+# @schema.root
+# title: Agent Substrate on OpenChoreo
+# description: Helm values for the agent-substrate-or chart. Installs the AteTemplate CRD, ateor-controller and ateor-gateway beside an existing Agent Substrate install.
+# @schema.root
+
+# @schema
+# type: object
+# description: Values shared by both components
+# additionalProperties: false
+# @schema
+global:
+  # @schema
+  # type: object
+  # description: Labels added to every resource of this chart
+  # additionalProperties:
+  #   type: string
+  # default: {}
+  # @schema
+  commonLabels: {}
+
+  # @schema
+  # type: array
+  # description: Image pull secrets for both components
+  # items:
+  #   type: object
+  # default: []
+  # @schema
+  imagePullSecrets: []
+
+# @schema
+# type: string
+# description: The cluster's DNS domain
+# default: cluster.local
+# @schema
+kubernetesClusterDomain: cluster.local
+
+# @schema
+# type: object
+# description: The Postgres database that holds agents, revisions and sessions
+# additionalProperties: false
+# @schema
+postgres:
+  # @schema
+  # type: object
+  # description: Secret in the release namespace that holds the connection string, for example postgres://user:password@host:5432/db?sslmode=verify-full
+  # additionalProperties: false
+  # @schema
+  connectionStringSecretRef:
+    # @schema
+    # type: string
+    # description: Name of the Secret. Required.
+    # default: ""
+    # @schema
+    name: ""
+    # @schema
+    # type: string
+    # description: Key of the connection string in the Secret
+    # default: connection-string
+    # @schema
+    key: connection-string
+
+# @schema
+# type: object
+# description: Where the Agent Substrate install is and how to reach it
+# additionalProperties: false
+# @schema
+substrate:
+  # @schema
+  # type: string
+  # description: Namespace Agent Substrate is installed in
+  # default: ate-system
+  # @schema
+  namespace: ate-system
+  # @schema
+  # type: string
+  # description: Trust domain of the identities Agent Substrate's pod certificate signer issues
+  # default: cluster.local
+  # @schema
+  trustDomain: cluster.local
+  # @schema
+  # type: string
+  # description: Address of Agent Substrate's API. Empty uses api.<namespace>.svc:443.
+  # default: ""
+  # @schema
+  api: ""
+  # @schema
+  # type: string
+  # description: URL of Agent Substrate's router. Empty uses https://atenet-router.<namespace>.svc:443.
+  # default: ""
+  # @schema
+  router: ""
+  # @schema
+  # type: string
+  # description: Issuer of actor tokens. Empty uses https://idp.<namespace>.svc.
+  # default: ""
+  # @schema
+  actorTokenIssuer: ""
+  # @schema
+  # type: string
+  # description: Label selector of the egress gateway's pods in the Agent Substrate namespace
+  # default: app=atenet-egress
+  # @schema
+  egressGatewaySelector: app=atenet-egress
+  # @schema
+  # type: object
+  # description: Pod certificate signers of the Agent Substrate install
+  # additionalProperties: false
+  # @schema
+  signers:
+    # @schema
+    # type: string
+    # description: Signer that issues the client certificates both components sign in with
+    # default: podidentity.podcert.ate.dev/identity
+    # @schema
+    podIdentity: podidentity.podcert.ate.dev/identity
+    # @schema
+    # type: string
+    # description: Signer whose trust bundle verifies Agent Substrate's serving certificates
+    # default: servicedns.podcert.ate.dev/identity
+    # @schema
+    serviceDNS: servicedns.podcert.ate.dev/identity
+  # @schema
+  # type: object
+  # description: Agent Substrate's credential provider for Kubernetes Secrets. ateor-controller adds one grant per project environment to its policy.
+  # additionalProperties: false
+  # @schema
+  credentialProvider:
+    # @schema
+    # type: string
+    # description: Host and class of the provider in credential URIs
+    # default: k8s.io/default
+    # @schema
+    uriHost: k8s.io/default
+    # @schema
+    # type: string
+    # description: Name of the provider's policy ConfigMap in the Agent Substrate namespace
+    # default: k8s-credential-provider-namespace-policy
+    # @schema
+    policyConfigMap: k8s-credential-provider-namespace-policy
+    # @schema
+    # type: string
+    # description: Key of the policy file in the ConfigMap
+    # default: namespace-policy.yaml
+    # @schema
+    policyKey: namespace-policy.yaml
+
+# @schema
+# type: object
+# description: Network policies for both components
+# additionalProperties: false
+# @schema
+networkPolicy:
+  # @schema
+  # type: boolean
+  # description: Admit only callers on the gateway's port, and nothing into the controller
+  # default: true
+  # @schema
+  enabled: true
+
+# @schema
+# type: object
+# description: The data plane's cluster agent, which applies AteTemplates and worker pools
+# additionalProperties: false
+# @schema
+clusterAgent:
+  # @schema
+  # type: object
+  # description: ServiceAccount the cluster agent runs as
+  # additionalProperties: false
+  # @schema
+  serviceAccount:
+    # @schema
+    # type: string
+    # default: cluster-agent-dataplane
+    # @schema
+    name: cluster-agent-dataplane
+    # @schema
+    # type: string
+    # default: openchoreo-data-plane
+    # @schema
+    namespace: openchoreo-data-plane
+
+# @schema
+# type: object
+# description: ateor-controller turns AteTemplates into atespaces and actor templates
+# additionalProperties: false
+# @schema
+controller:
+  # @schema
+  # type: integer
+  # minimum: 1
+  # default: 1
+  # @schema
+  replicas: 1
+  # @schema
+  # type: object
+  # additionalProperties: false
+  # @schema
+  image:
+    # @schema
+    # type: string
+    # default: cr.openchoreo.dev/openchoreo/ateor-controller
+    # @schema
+    repository: cr.openchoreo.dev/openchoreo/ateor-controller
+    # @schema
+    # type: string
+    # description: Image tag. Empty uses the chart's appVersion.
+    # default: ""
+    # @schema
+    tag: ""
+    # @schema
+    # type: string
+    # description: Image digest, such as sha256:abc. When set it is used in place of the tag.
+    # default: ""
+    # @schema
+    digest: ""
+    # @schema
+    # enum: [Always, IfNotPresent, Never]
+    # default: IfNotPresent
+    # @schema
+    pullPolicy: IfNotPresent
+  # @schema
+  # type: object
+  # additionalProperties: true
+  # @schema
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+
+# @schema
+# type: object
+# description: ateor-gateway is the front door of every agent
+# additionalProperties: false
+# @schema
+gateway:
+  # @schema
+  # type: integer
+  # minimum: 1
+  # default: 1
+  # @schema
+  replicas: 1
+  # @schema
+  # type: object
+  # additionalProperties: false
+  # @schema
+  image:
+    # @schema
+    # type: string
+    # default: cr.openchoreo.dev/openchoreo/ateor-gateway
+    # @schema
+    repository: cr.openchoreo.dev/openchoreo/ateor-gateway
+    # @schema
+    # type: string
+    # description: Image tag. Empty uses the chart's appVersion.
+    # default: ""
+    # @schema
+    tag: ""
+    # @schema
+    # type: string
+    # description: Image digest, such as sha256:abc. When set it is used in place of the tag.
+    # default: ""
+    # @schema
+    digest: ""
+    # @schema
+    # enum: [Always, IfNotPresent, Never]
+    # default: IfNotPresent
+    # @schema
+    pullPolicy: IfNotPresent
+  # @schema
+  # type: object
+  # additionalProperties: true
+  # @schema
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      memory: 512Mi

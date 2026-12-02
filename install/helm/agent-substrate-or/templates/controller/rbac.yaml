@@ -1,0 +1,106 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ateor-controller
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ateor.labels" . | nindent 4 }}
+    app.kubernetes.io/component: controller
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: ateor-controller-{{ .Release.Namespace }}
+  labels:
+    {{- include "ateor.labels" . | nindent 4 }}
+rules:
+- apiGroups: ["ate.openchoreo.dev"]
+  resources: ["atetemplates"]
+  verbs: ["get", "list", "watch", "update", "patch"]
+- apiGroups: ["ate.openchoreo.dev"]
+  resources: ["atetemplates/status", "atetemplates/finalizers"]
+  verbs: ["update", "patch"]
+- apiGroups: [""]
+  resources: ["namespaces", "services"]
+  verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: ateor-controller-{{ .Release.Namespace }}
+  labels:
+    {{- include "ateor.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: ateor-controller-{{ .Release.Namespace }}
+subjects:
+- kind: ServiceAccount
+  name: ateor-controller
+  namespace: {{ .Release.Namespace }}
+---
+# Leader election.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: ateor-controller
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ateor.labels" . | nindent 4 }}
+rules:
+- apiGroups: ["coordination.k8s.io"]
+  resources: ["leases"]
+  verbs: ["create"]
+- apiGroups: ["coordination.k8s.io"]
+  resources: ["leases"]
+  resourceNames: ["ateor-controller.ate.openchoreo.dev"]
+  verbs: ["get", "update", "patch"]
+- apiGroups: [""]
+  resources: ["events"]
+  verbs: ["create", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: ateor-controller
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ateor.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: ateor-controller
+subjects:
+- kind: ServiceAccount
+  name: ateor-controller
+  namespace: {{ .Release.Namespace }}
+---
+# The credential provider's policy, where the controller adds a grant per project environment.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: ateor-controller-{{ .Release.Namespace }}
+  namespace: {{ .Values.substrate.namespace }}
+  labels:
+    {{- include "ateor.labels" . | nindent 4 }}
+rules:
+- apiGroups: [""]
+  resources: ["configmaps"]
+  resourceNames: [{{ .Values.substrate.credentialProvider.policyConfigMap | quote }}]
+  verbs: ["get", "update"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: ateor-controller-{{ .Release.Namespace }}
+  namespace: {{ .Values.substrate.namespace }}
+  labels:
+    {{- include "ateor.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: ateor-controller-{{ .Release.Namespace }}
+subjects:
+- kind: ServiceAccount
+  name: ateor-controller
+  namespace: {{ .Release.Namespace }}
