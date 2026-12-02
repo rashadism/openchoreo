@@ -76,7 +76,7 @@ func ValidateWorkloadResources(workloadType string, resources []v1alpha1.Resourc
 		}
 
 		// Check if this resource's kind matches the workloadType
-		if strings.EqualFold(obj.Kind, workloadType) {
+		if isPrimaryResourceKind(obj.Kind, workloadType) {
 			workloadTypeMatchCount++
 			workloadTypeIndices = append(workloadTypeIndices, i)
 		} else if IsWorkloadResourceKind(obj.Kind) {
@@ -92,7 +92,7 @@ func ValidateWorkloadResources(workloadType string, resources []v1alpha1.Resourc
 	if workloadTypeMatchCount == 0 {
 		allErrs = append(allErrs, field.Required(
 			basePath,
-			fmt.Sprintf("must have exactly one resource with kind matching workloadType %q", workloadType)))
+			missingPrimaryResourceMessage(workloadType)))
 	} else if workloadTypeMatchCount > 1 {
 		// Report error on all matching resources
 		for _, idx := range workloadTypeIndices {
@@ -189,6 +189,30 @@ var workloadResourceKinds = map[string]bool{
 	"daemonset":   true,
 	"cronjob":     true,
 	"job":         true,
+	"atetemplate": true,
+}
+
+// workloadTypePrimaryKinds lists workload types whose primary kind differs from their name.
+var workloadTypePrimaryKinds = map[string]string{
+	"ate": "AteTemplate",
+}
+
+func primaryResourceKind(workloadType string) string {
+	if kind, ok := workloadTypePrimaryKinds[workloadType]; ok {
+		return kind
+	}
+	return workloadType
+}
+
+func missingPrimaryResourceMessage(workloadType string) string {
+	if kind, ok := workloadTypePrimaryKinds[workloadType]; ok {
+		return fmt.Sprintf("must have exactly one resource with kind %q for workloadType %q", kind, workloadType)
+	}
+	return fmt.Sprintf("must have exactly one resource with kind matching workloadType %q", workloadType)
+}
+
+func isPrimaryResourceKind(kind, workloadType string) bool {
+	return strings.EqualFold(kind, primaryResourceKind(workloadType))
 }
 
 // IsWorkloadResourceKind returns true if the given kind (case-insensitive) is a workload resource kind.
@@ -197,7 +221,7 @@ func IsWorkloadResourceKind(kind string) bool {
 }
 
 // IsBuiltInWorkloadGVK reports whether the given group/kind identifies a built-in
-// Kubernetes workload resource. All five workload kinds in workloadResourceKinds
+// Kubernetes workload resource. The built-in workload kinds in workloadResourceKinds
 // live in either the "apps" or "batch" group, so a custom CRD that reuses a
 // workload kind name in a different group is not a built-in workload.
 func IsBuiltInWorkloadGVK(group, kind string) bool {
