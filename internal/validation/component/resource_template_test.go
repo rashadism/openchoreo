@@ -72,6 +72,49 @@ func TestValidateWorkloadResources_Normal(t *testing.T) {
 		assert.Empty(t, errs)
 	})
 
+	t.Run("ate workload type takes an AteTemplate", func(t *testing.T) {
+		resources := []v1alpha1.ResourceTemplate{
+			{
+				ID:       "ate",
+				Template: rawJSON(`{"apiVersion":"ate.openchoreo.dev/v1alpha1","kind":"AteTemplate","metadata":{"name":"test"}}`),
+			},
+			{
+				ID:       "service",
+				Template: rawJSON(`{"apiVersion":"v1","kind":"Service","metadata":{"name":"test-svc"}}`),
+			},
+		}
+		errs := ValidateWorkloadResources("ate", resources, basePath)
+		assert.Empty(t, errs)
+	})
+
+	t.Run("ate workload type without an AteTemplate", func(t *testing.T) {
+		resources := []v1alpha1.ResourceTemplate{
+			{
+				ID:       "ate",
+				Template: rawJSON(`{"apiVersion":"v1","kind":"Service","metadata":{"name":"test"}}`),
+			},
+		}
+		errs := ValidateWorkloadResources("ate", resources, basePath)
+		require.NotEmpty(t, errs)
+		assert.Contains(t, errs.ToAggregate().Error(), `must have exactly one resource with kind "AteTemplate" for workloadType "ate"`)
+	})
+
+	t.Run("AteTemplate rejected in another workload type", func(t *testing.T) {
+		resources := []v1alpha1.ResourceTemplate{
+			{
+				ID:       "deployment",
+				Template: rawJSON(`{"apiVersion":"apps/v1","kind":"Deployment","metadata":{"name":"test"}}`),
+			},
+			{
+				ID:       "extra",
+				Template: rawJSON(`{"apiVersion":"ate.openchoreo.dev/v1alpha1","kind":"AteTemplate","metadata":{"name":"test"}}`),
+			},
+		}
+		errs := ValidateWorkloadResources("deployment", resources, basePath)
+		require.NotEmpty(t, errs)
+		assert.Contains(t, errs.ToAggregate().Error(), "only one workload resource is allowed")
+	})
+
 	t.Run("zero matching kinds", func(t *testing.T) {
 		resources := []v1alpha1.ResourceTemplate{
 			{

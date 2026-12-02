@@ -537,7 +537,7 @@ spec:
                         type: array
                       workloadType:
                         description: |-
-                          WorkloadType must be one of: deployment, statefulset, cronjob, job, proxy
+                          WorkloadType must be one of: deployment, statefulset, cronjob, job, proxy, ate
                           This determines the primary workload resource type for this component type
                         enum:
                         - deployment
@@ -545,6 +545,7 @@ spec:
                         - cronjob
                         - job
                         - proxy
+                        - ate
                         type: string
                         x-kubernetes-validations:
                         - message: spec.workloadType cannot be changed after creation

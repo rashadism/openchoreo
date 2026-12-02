@@ -57,10 +57,10 @@ func (s *SchemaSection) IsOpenAPIV3() bool {
 // +kubebuilder:validation:XValidation:rule="self.workloadType == 'proxy' || self.resources.exists(r, r.id == self.workloadType)",message="resources must contain a primary resource with id matching workloadType (unless workloadType is 'proxy')"
 // +kubebuilder:validation:XValidation:rule="!(has(self.validations) && size(self.validations) > 0 && has(self.preRenderValidations) && size(self.preRenderValidations) > 0)",message="set only one of spec.validations or spec.preRenderValidations; validations is deprecated, use preRenderValidations"
 type ComponentTypeSpec struct {
-	// WorkloadType must be one of: deployment, statefulset, cronjob, job, proxy
+	// WorkloadType must be one of: deployment, statefulset, cronjob, job, proxy, ate
 	// This determines the primary workload resource type for this component type
 	// +kubebuilder:validation:Required
-	// +kubebuilder:validation:Enum=deployment;statefulset;cronjob;job;proxy
+	// +kubebuilder:validation:Enum=deployment;statefulset;cronjob;job;proxy;ate
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="spec.workloadType cannot be changed after creation"
 	WorkloadType string `json:"workloadType"`
 

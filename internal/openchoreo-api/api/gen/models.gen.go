@@ -70,6 +70,7 @@ const (
 
 // Defines values for ClusterComponentTypeSpecWorkloadType.
 const (
+	ClusterComponentTypeSpecWorkloadTypeAte         ClusterComponentTypeSpecWorkloadType = "ate"
 	ClusterComponentTypeSpecWorkloadTypeCronjob     ClusterComponentTypeSpecWorkloadType = "cronjob"
 	ClusterComponentTypeSpecWorkloadTypeDeployment  ClusterComponentTypeSpecWorkloadType = "deployment"
 	ClusterComponentTypeSpecWorkloadTypeJob         ClusterComponentTypeSpecWorkloadType = "job"
@@ -150,6 +151,7 @@ const (
 
 // Defines values for ComponentTypeSpecWorkloadType.
 const (
+	ComponentTypeSpecWorkloadTypeAte         ComponentTypeSpecWorkloadType = "ate"
 	ComponentTypeSpecWorkloadTypeCronjob     ComponentTypeSpecWorkloadType = "cronjob"
 	ComponentTypeSpecWorkloadTypeDeployment  ComponentTypeSpecWorkloadType = "deployment"
 	ComponentTypeSpecWorkloadTypeJob         ComponentTypeSpecWorkloadType = "job"

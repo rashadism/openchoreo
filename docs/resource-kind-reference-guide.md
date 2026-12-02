@@ -477,7 +477,7 @@ All spec fields are **immutable** after creation (enforced via `XValidation:rule
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `workloadType` | string | Yes | Immutable. One of: deployment, statefulset, cronjob, job, proxy |
+| `workloadType` | string | Yes | Immutable. One of: deployment, statefulset, cronjob, job, proxy, ate |
 | `parameters` | SchemaSection | No | Developer-configurable fields (ocSchema or openAPIV3Schema) |
 | `environmentConfigs` | SchemaSection | No | Per-environment override schema |
 | `traits[]` | ComponentTypeTrait[] | No | Pre-configured embedded traits with parameter/environmentConfig bindings |
