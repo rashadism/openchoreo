@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	ateapi "go.ate.dev/substrate/api/ateapi/v1"
 
 	"github.com/openchoreo/openchoreo/internal/ateor/store"
@@ -32,6 +33,8 @@ type createSessionRequest struct {
 type sessionResponse struct {
 	ID    string             `json:"id"`
 	State store.SessionState `json:"state"`
+	// Revision is the revision of the agent the session runs on.
+	Revision string `json:"revision"`
 	// Actor is the state Substrate reports for the session's actor.
 	Actor        string    `json:"actor,omitempty"`
 	Message      string    `json:"message,omitempty"`
@@ -40,7 +43,8 @@ type sessionResponse struct {
 }
 
 func describe(s *store.Session, actor *ateapi.Actor) sessionResponse {
-	out := sessionResponse{ID: s.ID, State: s.State, Message: s.Message, CreatedAt: s.CreatedAt, LastActivity: s.LastActivity}
+	out := sessionResponse{ID: s.ID, State: s.State, Revision: s.Revision, Message: s.Message,
+		CreatedAt: s.CreatedAt, LastActivity: s.LastActivity}
 	if actor != nil {
 		out.Actor = actorState(actor)
 	}
@@ -116,8 +120,9 @@ func (g *Gateway) createSession(w http.ResponseWriter, r *http.Request, agent *s
 		return
 	}
 
+	owner := g.claimOwner()
 	session, created, err := g.store.CreateSession(r.Context(), agent.UID, from.String(), req.RequestID,
-		g.cfg.ReplicaID, g.cfg.ClaimTTL)
+		owner, g.cfg.ClaimTTL)
 	if errors.Is(err, store.ErrNoRevision) {
 		g.fail(w, r, &apiError{http.StatusServiceUnavailable, "AGENT_NOT_READY", "The agent has no revision ready for sessions."})
 		return
@@ -132,7 +137,7 @@ func (g *Gateway) createSession(w http.ResponseWriter, r *http.Request, agent *s
 			writeJSON(w, http.StatusOK, describe(session, nil))
 			return
 		}
-		if ok, err := g.store.Claim(r.Context(), session.ID, g.cfg.ReplicaID, g.cfg.ClaimTTL); err != nil || !ok {
+		if ok, err := g.store.Claim(r.Context(), session.ID, owner, g.cfg.ClaimTTL); err != nil || !ok {
 			writeJSON(w, http.StatusOK, describe(session, nil))
 			return
 		}
@@ -141,7 +146,7 @@ func (g *Gateway) createSession(w http.ResponseWriter, r *http.Request, agent *s
 	// The caller going away must not leave an actor without its egress policy.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), g.cfg.CreateTimeout)
 	defer cancel()
-	if err := g.provision(ctx, agent, session); err != nil {
+	if err := g.provision(ctx, agent, session, owner); err != nil {
 		g.log.Error("Session could not be created", "session", session.ID, "agent", agent.Name, "error", err)
 		// The create may have run out of time, so the cleanup gets time of its own.
 		cleanup, cancelCleanup := context.WithTimeout(context.WithoutCancel(ctx), g.cfg.CreateTimeout)
@@ -163,10 +168,8 @@ func (g *Gateway) createSession(w http.ResponseWriter, r *http.Request, agent *s
 	writeJSON(w, status, describe(session, nil))
 }
 
-// provision creates the session's actor and writes its egress policy. The
-// session is marked usable only after both, so nothing reaches an actor that
-// has no policy.
-func (g *Gateway) provision(ctx context.Context, agent *store.Agent, session *store.Session) error {
+// The session is marked usable only after its egress policy is written.
+func (g *Gateway) provision(ctx context.Context, agent *store.Agent, session *store.Session, owner string) error {
 	revision, err := g.store.Revision(ctx, session.AgentUID, session.Revision)
 	if err != nil {
 		return err
@@ -185,7 +188,7 @@ func (g *Gateway) provision(ctx context.Context, agent *store.Agent, session *st
 	if err := g.substrate.SetEgressPolicy(ctx, session.Atespace, session.ID, g.egressRules(agent, revision.Spec)); err != nil {
 		return err
 	}
-	return g.store.SetReady(ctx, session.ID, g.cfg.ReplicaID, actor.GetMetadata().GetUid())
+	return g.store.SetReady(ctx, session.ID, owner, actor.GetMetadata().GetUid())
 }
 
 func (g *Gateway) getSession(w http.ResponseWriter, r *http.Request, session *store.Session) {
@@ -212,6 +215,11 @@ func (g *Gateway) lost(ctx context.Context, session *store.Session) {
 	g.activity.forget(session.ID)
 }
 
+// claimOwner is new per operation, so one that overruns cannot release its successor's claim.
+func (g *Gateway) claimOwner() string {
+	return g.cfg.ReplicaID + "/" + uuid.NewString()[:8]
+}
+
 var errBusy = &apiError{http.StatusConflict, "SESSION_BUSY", "Another operation is in progress on the session. Try again."}
 
 func notReady(session *store.Session) *apiError {
@@ -234,13 +242,14 @@ func (g *Gateway) suspendSession(w http.ResponseWriter, r *http.Request, session
 // With idleSince set, suspend goes ahead only if the session saw no activity since then.
 func (g *Gateway) suspend(ctx context.Context, id, atespace string, idleSince *time.Time) (*ateapi.Actor, error) {
 	var (
-		ok  bool
-		err error
+		ok    bool
+		err   error
+		owner = g.claimOwner()
 	)
 	if idleSince != nil {
-		ok, err = g.store.ClaimIdle(ctx, id, g.cfg.ReplicaID, g.cfg.ClaimTTL, *idleSince)
+		ok, err = g.store.ClaimIdle(ctx, id, owner, g.cfg.ClaimTTL, *idleSince)
 	} else {
-		ok, err = g.store.Claim(ctx, id, g.cfg.ReplicaID, g.cfg.ClaimTTL)
+		ok, err = g.store.Claim(ctx, id, owner, g.cfg.ClaimTTL)
 	}
 	if err != nil {
 		return nil, err
@@ -249,7 +258,7 @@ func (g *Gateway) suspend(ctx context.Context, id, atespace string, idleSince *t
 		return nil, errBusy
 	}
 	defer func() {
-		if err := g.store.Release(context.WithoutCancel(ctx), id, g.cfg.ReplicaID); err != nil {
+		if err := g.store.Release(context.WithoutCancel(ctx), id, owner); err != nil {
 			g.log.Error("Session claim could not be released", "session", id, "error", err)
 		}
 	}()
@@ -272,7 +281,8 @@ func (g *Gateway) wakeSession(w http.ResponseWriter, r *http.Request, session *s
 		return
 	}
 	ctx := context.WithoutCancel(r.Context())
-	ok, err := g.store.Claim(ctx, session.ID, g.cfg.ReplicaID, g.cfg.ClaimTTL)
+	owner := g.claimOwner()
+	ok, err := g.store.Claim(ctx, session.ID, owner, g.cfg.ClaimTTL)
 	if err != nil {
 		g.fail(w, r, err)
 		return
@@ -282,7 +292,7 @@ func (g *Gateway) wakeSession(w http.ResponseWriter, r *http.Request, session *s
 		return
 	}
 	defer func() {
-		if err := g.store.Release(ctx, session.ID, g.cfg.ReplicaID); err != nil {
+		if err := g.store.Release(ctx, session.ID, owner); err != nil {
 			g.log.Error("Session claim could not be released", "session", session.ID, "error", err)
 		}
 	}()
@@ -308,9 +318,9 @@ func (g *Gateway) wakeSession(w http.ResponseWriter, r *http.Request, session *s
 func (g *Gateway) deleteSession(w http.ResponseWriter, r *http.Request, session *store.Session) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), g.cfg.CreateTimeout)
 	defer cancel()
-	// A delete that overtook a create still in progress would leave the
-	// create's actor behind, so it waits its turn like any other operation.
-	ok, err := g.store.Claim(ctx, session.ID, g.cfg.ReplicaID, g.cfg.ClaimTTL)
+	// A delete that overtook a create would leave the create's actor behind, so it waits its turn.
+	owner := g.claimOwner()
+	ok, err := g.store.Claim(ctx, session.ID, owner, g.cfg.ClaimTTL)
 	if err != nil {
 		g.fail(w, r, err)
 		return
@@ -320,7 +330,7 @@ func (g *Gateway) deleteSession(w http.ResponseWriter, r *http.Request, session 
 		return
 	}
 	defer func() {
-		if err := g.store.Release(context.WithoutCancel(ctx), session.ID, g.cfg.ReplicaID); err != nil {
+		if err := g.store.Release(context.WithoutCancel(ctx), session.ID, owner); err != nil {
 			g.log.Error("Session claim could not be released", "session", session.ID, "error", err)
 		}
 	}()
@@ -333,7 +343,7 @@ func (g *Gateway) deleteSession(w http.ResponseWriter, r *http.Request, session 
 		g.fail(w, r, err)
 		return
 	}
-	if err := g.store.SetState(ctx, session.ID, store.SessionDeleted, "Deleted by its caller."); err != nil {
+	if err := g.store.SetState(ctx, session.ID, store.SessionDeleted, "Deleted on request."); err != nil {
 		g.fail(w, r, err)
 		return
 	}

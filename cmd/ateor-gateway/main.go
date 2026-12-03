@@ -10,11 +10,13 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -33,6 +35,9 @@ const postgresDSNEnv = "ATEOR_POSTGRES_DSN"
 
 type options struct {
 	listen, health string
+	admin          string
+	adminAudience  string
+	adminUser      string
 	api            substrate.Config
 	router, issuer string
 	egressSelector string
@@ -43,6 +48,12 @@ func main() {
 	var o options
 	flag.StringVar(&o.listen, "listen-address", ":8080", "Address callers are served on.")
 	flag.StringVar(&o.health, "health-address", ":8081", "Address the health probes are served on.")
+	flag.StringVar(&o.admin, "admin-address", ":8082", "Address the management endpoints are served on.")
+	flag.StringVar(&o.adminAudience, "admin-audience", "ateor-gateway",
+		"Audience a token must be issued for to use the management endpoints.")
+	flag.StringVar(&o.adminUser, "admin-user", "",
+		"The one identity admitted to the management endpoints, as in system:serviceaccount:<namespace>:<name>. "+
+			"They are not served when empty.")
 	flag.StringVar(&o.api.Endpoint, "substrate-api", "api.ate-system.svc:443", "Address of Agent Substrate's API.")
 	flag.StringVar(&o.api.CAFile, "substrate-ca-file", "", "CA bundle Agent Substrate's certificates are checked against.")
 	flag.StringVar(&o.api.ClientCertFile, "substrate-client-cert-file", "",
@@ -173,9 +184,24 @@ func run(o options, logger *slog.Logger) error {
 		w.WriteHeader(http.StatusOK)
 	})
 	health := &http.Server{Addr: o.health, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	servers := []*http.Server{callers, health}
+	if o.adminUser != "" {
+		auth, err := gateway.NewAdminAuth(kube.AuthenticationV1().TokenReviews(), pods, o.adminAudience, o.adminUser, logger)
+		if err != nil {
+			return err
+		}
+		servers = append(servers, &http.Server{
+			Addr:              o.admin,
+			Handler:           gw.AdminHandler(auth),
+			ReadHeaderTimeout: 10 * time.Second,
+			ReadTimeout:       30 * time.Second,
+			IdleTimeout:       2 * time.Minute,
+			MaxHeaderBytes:    64 << 10,
+		})
+	}
 
-	errs := make(chan error, 2)
-	for _, server := range []*http.Server{callers, health} {
+	errs := make(chan error, len(servers))
+	for _, server := range servers {
 		go func() {
 			if err := server.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 				errs <- err
@@ -189,15 +215,26 @@ func run(o options, logger *slog.Logger) error {
 		return err
 	case <-ctx.Done():
 	}
+	// Each listener drains by itself, so a slow management call cannot use up the callers' time.
 	shutdown, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	_ = health.Shutdown(shutdown)
-	return callers.Shutdown(shutdown)
+	var draining sync.WaitGroup
+	for _, server := range servers {
+		draining.Add(1)
+		go func() {
+			defer draining.Done()
+			_ = server.Shutdown(shutdown)
+		}()
+	}
+	draining.Wait()
+	return nil
 }
 
 // Calls that switch protocols, such as WebSocket, need HTTP/1.1.
 func routerTransport(base *tls.Config, http2 bool) *http.Transport {
 	t := &http.Transport{
+		// Without a dial timeout a router that is down holds every call until its caller gives up.
+		DialContext:         (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
 		TLSClientConfig:     base.Clone(),
 		ForceAttemptHTTP2:   http2,
 		MaxIdleConnsPerHost: 64,

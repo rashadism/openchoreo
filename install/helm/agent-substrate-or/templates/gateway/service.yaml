@@ -14,3 +14,22 @@ spec:
   - name: http
     port: 80
     targetPort: http
+{{- if .Values.management.enabled }}
+---
+# The management endpoints, kept apart from the address callers use.
+apiVersion: v1
+kind: Service
+metadata:
+  name: ateor-gateway-admin
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ateor.labels" . | nindent 4 }}
+    app.kubernetes.io/component: gateway
+spec:
+  selector:
+    app: ateor-gateway
+  ports:
+  - name: admin
+    port: 80
+    targetPort: admin
+{{- end }}

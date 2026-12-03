@@ -65,6 +65,28 @@ func (f *fakeStore) Agent(context.Context, string) (*store.Agent, error) {
 	return nil, store.ErrNotFound
 }
 
+func (f *fakeStore) AgentByName(_ context.Context, namespace, name string) (*store.Agent, error) {
+	for _, a := range f.agents {
+		if a.Namespace == namespace && a.Name == name {
+			return a, nil
+		}
+	}
+	return nil, store.ErrNotFound
+}
+
+func (f *fakeStore) SessionsPage(_ context.Context, agentUID string, limit int, _ string) ([]*store.Session, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []*store.Session
+	for _, s := range f.sessions {
+		if s.AgentUID == agentUID && s.State != store.SessionDeleted && len(out) < limit {
+			copied := *s
+			out = append(out, &copied)
+		}
+	}
+	return out, nil
+}
+
 func (f *fakeStore) Revision(_ context.Context, agentUID, revision string) (*store.Revision, error) {
 	return &store.Revision{AgentUID: agentUID, Revision: revision, ActorTemplate: "tpl-" + revision,
 		Spec: store.RevisionSpec{Egress: []atev1alpha1.EgressRule{{Host: "api.example.com"}}}}, nil
@@ -133,10 +155,10 @@ func (f *fakeStore) Touch(_ context.Context, id string) (bool, error) {
 	return ok && s.State == store.SessionReady, nil
 }
 
-func (f *fakeStore) Refresh(context.Context, []string) error             { return nil }
-func (f *fakeStore) Postpone(context.Context, string) error              { return nil }
-func (f *fakeStore) SetAwake(context.Context, string, bool) error        { return nil }
-func (f *fakeStore) MarkBusy(context.Context, string) (time.Time, error) { return time.Now(), nil }
+func (f *fakeStore) Refresh(_ context.Context, ids []string) ([]string, error) { return ids, nil }
+func (f *fakeStore) Postpone(context.Context, string) error                    { return nil }
+func (f *fakeStore) SetAwake(context.Context, string, bool) error              { return nil }
+func (f *fakeStore) MarkBusy(context.Context, string) (time.Time, error)       { return time.Now(), nil }
 func (f *fakeStore) IdleSessions(context.Context, int) ([]*store.IdleSession, error) {
 	return nil, nil
 }
@@ -191,6 +213,7 @@ func (f *fakeSubstrate) SetEgressPolicy(_ context.Context, atespace, name string
 }
 
 type harness struct {
+	pods      fakePods
 	gw        *Gateway
 	store     *fakeStore
 	substrate *fakeSubstrate
@@ -214,9 +237,9 @@ func newHarness(t *testing.T) *harness {
 	st := &fakeStore{
 		agents: map[string]*store.Agent{
 			"notes." + projectNS: {UID: "agent-1", Namespace: projectNS, Name: "notes", Atespace: projectNS + "-aaaa",
-				ReadyRevision: "r-1"},
+				ComponentUID: "component-notes", ReadyRevision: "r-1"},
 			"vault." + otherNS: {UID: "agent-2", Namespace: otherNS, Name: "vault", Atespace: otherNS + "-bbbb",
-				ReadyRevision: "r-1"},
+				ComponentUID: "component-vault", ReadyRevision: "r-1"},
 		},
 		sessions: map[string]*store.Session{},
 		byReq:    map[string]string{},
@@ -226,6 +249,8 @@ func newHarness(t *testing.T) *harness {
 		"10.0.0.5": {Namespace: projectNS, Name: "web-1", Labels: map[string]string{"openchoreo.dev/component-uid": "web"}},
 		"10.0.0.9": {Namespace: otherNS, Name: "teller-1"},
 		"10.0.0.2": {Namespace: "ate-system", Name: "atenet-egress-1", Labels: map[string]string{"app": "atenet-egress"}},
+		"10.0.0.7": {Namespace: "openchoreo-data-plane", Name: "cluster-agent-1", ServiceAccount: "cluster-agent-dataplane"},
+		"10.0.0.8": {Namespace: "openchoreo-data-plane", Name: "cluster-agent-2", ServiceAccount: "cluster-agent-dataplane"},
 	}
 	cfg := Config{
 		ReplicaID: "replica-1", ClusterDomain: "cluster.local", SelfHost: "ateor-gateway.ateor.svc.cluster.local",
@@ -235,7 +260,7 @@ func newHarness(t *testing.T) *harness {
 	}
 	gw := New(cfg, st, ate, pods, NewTokenVerifier("https://idp.invalid", http.DefaultClient),
 		http.DefaultTransport, http.DefaultTransport, slog.New(slog.DiscardHandler))
-	return &harness{gw: gw, store: st, substrate: ate, upstream: upstream}
+	return &harness{pods: pods, gw: gw, store: st, substrate: ate, upstream: upstream}
 }
 
 func (h *harness) do(method, host, path, peer string, headers map[string]string, body string) *httptest.ResponseRecorder {
@@ -428,8 +453,15 @@ func TestActivityCountsEachRequestOnItsOwnEntry(t *testing.T) {
 
 	ids := a.pending()
 	assert.Equal(t, []string{"s1"}, ids)
-	a.flushed(ids, time.Now())
+	a.flushed(ids, ids, time.Now())
 	assert.Empty(t, a.pending())
+
+	// A session the database would not record is forgotten, so its next call asks the database.
+	third := a.admit("s2", "agent-1")
+	a.end(third)
+	a.flushed(a.pending(), nil, time.Now())
+	_, known = a.begin("s2", "agent-1")
+	assert.False(t, known)
 }
 
 func TestCallNeedsASession(t *testing.T) {

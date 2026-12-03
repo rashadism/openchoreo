@@ -39,9 +39,10 @@ var (
 
 // Pod is what the gateway knows about the pod behind a caller's address.
 type Pod struct {
-	Namespace string
-	Name      string
-	Labels    map[string]string
+	Namespace      string
+	Name           string
+	ServiceAccount string
+	Labels         map[string]string
 }
 
 // Pods resolves a peer address to its pod. An address proves only the caller's network position.
@@ -96,7 +97,7 @@ func stripPod(obj any) (any, error) {
 			DeletionTimestamp: pod.DeletionTimestamp,
 			ResourceVersion:   pod.ResourceVersion,
 		},
-		Spec:   corev1.PodSpec{HostNetwork: pod.Spec.HostNetwork},
+		Spec:   corev1.PodSpec{HostNetwork: pod.Spec.HostNetwork, ServiceAccountName: pod.Spec.ServiceAccountName},
 		Status: corev1.PodStatus{Phase: pod.Status.Phase, PodIP: pod.Status.PodIP, PodIPs: pod.Status.PodIPs},
 	}, nil
 }
@@ -193,7 +194,7 @@ func (p *Pods) lookupLive(ctx context.Context, addr netip.Addr) (*Pod, error) {
 }
 
 func podOf(pod *corev1.Pod) *Pod {
-	return &Pod{Namespace: pod.Namespace, Name: pod.Name, Labels: pod.Labels}
+	return &Pod{Namespace: pod.Namespace, Name: pod.Name, ServiceAccount: pod.Spec.ServiceAccountName, Labels: pod.Labels}
 }
 
 // EgressGateway says which pods are Substrate's egress gateway, whose calls come from actors.

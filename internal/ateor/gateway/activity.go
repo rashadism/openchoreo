@@ -96,13 +96,20 @@ func (a *activity) pending() []string {
 	return ids
 }
 
-// flushed records that the database has the activity of ids as of at.
-func (a *activity) flushed(ids []string, at time.Time) {
+// flushed forgets the sessions the database refused, so their next call asks it first.
+func (a *activity) flushed(asked, recorded []string, at time.Time) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	for _, id := range ids {
+	kept := make(map[string]struct{}, len(recorded))
+	for _, id := range recorded {
+		kept[id] = struct{}{}
 		if s, ok := a.sessions[id]; ok {
 			s.touched, s.dirty = at, false
+		}
+	}
+	for _, id := range asked {
+		if _, ok := kept[id]; !ok {
+			delete(a.sessions, id)
 		}
 	}
 }

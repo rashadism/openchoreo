@@ -64,6 +64,8 @@ type Substrate interface {
 
 type Store interface {
 	AgentByHost(ctx context.Context, host string) (*store.Agent, error)
+	AgentByName(ctx context.Context, namespace, name string) (*store.Agent, error)
+	SessionsPage(ctx context.Context, agentUID string, limit int, after string) ([]*store.Session, error)
 	Agent(ctx context.Context, uid string) (*store.Agent, error)
 	Revision(ctx context.Context, agentUID, revision string) (*store.Revision, error)
 	CreateSession(ctx context.Context, agentUID, creator, requestID, owner string,
@@ -75,7 +77,7 @@ type Store interface {
 	SetReady(ctx context.Context, id, owner, actorUID string) error
 	SetState(ctx context.Context, id string, state store.SessionState, message string) error
 	Touch(ctx context.Context, id string) (bool, error)
-	Refresh(ctx context.Context, ids []string) error
+	Refresh(ctx context.Context, ids []string) ([]string, error)
 	Postpone(ctx context.Context, id string) error
 	SetAwake(ctx context.Context, id string, awake bool) error
 	MarkBusy(ctx context.Context, id string) (time.Time, error)

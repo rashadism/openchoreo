@@ -18,6 +18,18 @@ spec:
     ports:
     - port: http
       protocol: TCP
+  {{- if .Values.management.enabled }}
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: {{ .Values.clusterAgent.serviceAccount.namespace }}
+      podSelector:
+        matchLabels:
+          {{- toYaml .Values.clusterAgent.podLabels | nindent 10 }}
+    ports:
+    - port: admin
+      protocol: TCP
+  {{- end }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
