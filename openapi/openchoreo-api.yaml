@@ -4710,6 +4710,169 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /api/v1alpha1/namespaces/{namespaceName}/releasebindings/{releaseBindingName}/sessions:
+    get:
+      operationId: listReleaseBindingAteSessions
+      summary: List the sessions of an agent in an environment
+      description: >-
+        Lists the sessions of a component that runs on Agent Substrate, in the environment of the
+        release binding, newest first. Each session has its own sandbox, which is suspended while
+        idle. Only allowed when the component's workload type is ate.
+
+
+        Answers 501 when Agent Substrate support is not enabled in the control plane, or is not
+        installed in the environment's data plane.
+      tags: [ReleaseBindings]
+      parameters:
+        - $ref: '#/components/parameters/NamespaceNameParam'
+        - $ref: '#/components/parameters/ReleaseBindingNameParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - $ref: '#/components/parameters/CursorParam'
+      responses:
+        '200':
+          description: One page of sessions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AteSessionList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+
+  /api/v1alpha1/namespaces/{namespaceName}/releasebindings/{releaseBindingName}/sessions/{sessionId}:
+    get:
+      operationId: getReleaseBindingAteSession
+      summary: Get a session of an agent
+      tags: [ReleaseBindings]
+      parameters:
+        - $ref: '#/components/parameters/NamespaceNameParam'
+        - $ref: '#/components/parameters/ReleaseBindingNameParam'
+        - $ref: '#/components/parameters/AteSessionIdParam'
+      responses:
+        '200':
+          description: The session
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AteSession'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+    delete:
+      operationId: deleteReleaseBindingAteSession
+      summary: Delete a session of an agent
+      description: Deletes the session and the state saved for it. This cannot be undone.
+      tags: [ReleaseBindings]
+      parameters:
+        - $ref: '#/components/parameters/NamespaceNameParam'
+        - $ref: '#/components/parameters/ReleaseBindingNameParam'
+        - $ref: '#/components/parameters/AteSessionIdParam'
+      responses:
+        '204':
+          description: The session was deleted
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+
+  /api/v1alpha1/namespaces/{namespaceName}/releasebindings/{releaseBindingName}/sessions/{sessionId}/suspend:
+    post:
+      operationId: suspendReleaseBindingAteSession
+      summary: Suspend a session of an agent
+      description: >-
+        Saves the session's state and frees its sandbox. The next call to the session wakes it. A
+        session that is already suspended is returned as it is.
+      tags: [ReleaseBindings]
+      parameters:
+        - $ref: '#/components/parameters/NamespaceNameParam'
+        - $ref: '#/components/parameters/ReleaseBindingNameParam'
+        - $ref: '#/components/parameters/AteSessionIdParam'
+      responses:
+        '200':
+          description: The session
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AteSession'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+
+  /api/v1alpha1/namespaces/{namespaceName}/releasebindings/{releaseBindingName}/sessions/{sessionId}/wake:
+    post:
+      operationId: wakeReleaseBindingAteSession
+      summary: Wake a session of an agent
+      description: Restores a suspended session's sandbox without waiting for a call to it.
+      tags: [ReleaseBindings]
+      parameters:
+        - $ref: '#/components/parameters/NamespaceNameParam'
+        - $ref: '#/components/parameters/ReleaseBindingNameParam'
+        - $ref: '#/components/parameters/AteSessionIdParam'
+      responses:
+        '200':
+          description: The session
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AteSession'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+
   # =============================================================================
   # ClusterResourceType Endpoints (Cluster-Scoped)
   # =============================================================================
@@ -7547,6 +7710,15 @@ components:
       schema:
         type: string
         example: api-service-dev
+
+    AteSessionIdParam:
+      name: sessionId
+      in: path
+      required: true
+      description: Session ID
+      schema:
+        type: string
+        format: uuid
 
     ComponentReleaseNameParam:
       name: componentReleaseName
@@ -13475,6 +13647,60 @@ components:
           type: string
           description: Name of the CronJob the Job was created from
           example: "my-task"
+
+    AteSession:
+      type: object
+      description: One session of a component that runs on Agent Substrate
+      required:
+        - id
+        - state
+        - revision
+        - createdAt
+        - lastActivity
+      properties:
+        id:
+          type: string
+          description: Session ID. The caller that started the session uses it to reach it.
+          example: "b4c7157d-edb4-4b88-aa74-90dcbaf4846b"
+        state:
+          type: string
+          description: >-
+            The session's state as the platform records it: Creating, Ready, Failed, Deleting, or
+            Lost when its sandbox no longer exists.
+          example: "Ready"
+        actorState:
+          type: string
+          description: >-
+            Whether the session's sandbox is running or suspended, as Agent Substrate reports it.
+            Absent when the session is not Ready or its sandbox could not be read.
+          example: "Suspended"
+        revision:
+          type: string
+          description: The revision of the component the session runs on
+          example: "r-9e271e32a93d3a7e"
+        message:
+          type: string
+          description: Why the session is in its state, when there is something to say
+        createdAt:
+          type: string
+          format: date-time
+        lastActivity:
+          type: string
+          format: date-time
+          description: When the session last served a call or reported work
+
+    AteSessionList:
+      type: object
+      required:
+        - items
+        - pagination
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AteSession'
+        pagination:
+          $ref: '#/components/schemas/Pagination'
 
     K8sResourceTreeResponse:
       type: object

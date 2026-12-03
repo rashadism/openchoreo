@@ -71,6 +71,10 @@ spec:
         - --heartbeat-interval={{ .Values.clusterAgent.heartbeatInterval }}
         - --reconnect-delay={{ .Values.clusterAgent.reconnectDelay }}
         - --log-level={{ .Values.clusterAgent.logLevel }}
+        {{- if .Values.clusterAgent.agentSubstrate.gatewayURL }}
+        - {{ printf "--ate-gateway-url=%s" .Values.clusterAgent.agentSubstrate.gatewayURL | quote }}
+        - --ate-gateway-token-file=/var/run/secrets/ateor-gateway/token
+        {{- end }}
         env:
         - name: POD_NAME
           valueFrom:
@@ -89,8 +93,9 @@ spec:
         securityContext:
           {{- toYaml . | nindent 10 }}
         {{- end }}
-        {{- if .Values.clusterAgent.tls.enabled }}
+        {{- if or .Values.clusterAgent.tls.enabled .Values.clusterAgent.agentSubstrate.gatewayURL }}
         volumeMounts:
+        {{- if .Values.clusterAgent.tls.enabled }}
         - name: client-certs
           mountPath: /certs
           readOnly: true
@@ -98,12 +103,30 @@ spec:
           mountPath: /ca-certs
           readOnly: true
         {{- end }}
-      {{- if .Values.clusterAgent.tls.enabled }}
+        {{- if .Values.clusterAgent.agentSubstrate.gatewayURL }}
+        - name: ateor-gateway-token
+          mountPath: /var/run/secrets/ateor-gateway
+          readOnly: true
+        {{- end }}
+        {{- end }}
+      {{- if or .Values.clusterAgent.tls.enabled .Values.clusterAgent.agentSubstrate.gatewayURL }}
       volumes:
+      {{- if .Values.clusterAgent.tls.enabled }}
       - name: client-certs
         secret:
           secretName: {{ .Values.clusterAgent.tls.clientSecretName }}
       - name: server-ca
         configMap:
           name: {{ .Values.clusterAgent.tls.serverCAConfigMap }}
+      {{- end }}
+      {{- if .Values.clusterAgent.agentSubstrate.gatewayURL }}
+      # A token only ateor-gateway accepts, kept fresh by the kubelet.
+      - name: ateor-gateway-token
+        projected:
+          sources:
+          - serviceAccountToken:
+              audience: {{ .Values.clusterAgent.agentSubstrate.tokenAudience | default "ateor-gateway" }}
+              expirationSeconds: 600
+              path: token
+      {{- end }}
       {{- end }}

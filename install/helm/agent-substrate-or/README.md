@@ -70,6 +70,32 @@ kubectl apply -f samples/platform/
 
 - `ClusterProjectType/with-agents` gives each environment of a project a pool of Agent Substrate workers, in a namespace of its own, and lets agents call the project's components. Set `workerImage` to the worker image of your Agent Substrate install.
 - `ClusterComponentType/agent` renders an `AteTemplate` and a Service that is an alias of `ateor-gateway`. If you install the chart in another namespace, change the alias's `externalName` to match.
+- `ClusterAuthzRole/agent-session-viewer` and `agent-session-operator` hold the actions for managing sessions. Bind them to the people who operate agents.
+
+### Let OpenChoreo's API manage sessions
+
+OpenChoreo's API reaches `ateor-gateway` through the data plane's cluster agent. Two settings turn that on, and without them the session endpoints answer 501.
+
+On the data plane chart, point the cluster agent at the gateway:
+
+```yaml
+clusterAgent:
+  agentSubstrate:
+    gatewayURL: http://ateor-gateway-admin.openchoreo-agent-substrate.svc.cluster.local
+```
+
+On the control plane chart, serve the endpoints:
+
+```yaml
+openchoreoApi:
+  config:
+    agentSubstrate:
+      enabled: true
+```
+
+`ateor-gateway` admits only the cluster agent there. It accepts a ServiceAccount token issued for it alone, and only from the cluster agent's own pod. If the cluster agent runs under another name or namespace than the data plane chart's defaults, set `clusterAgent.serviceAccount` and `clusterAgent.podLabels` on this chart to match.
+
+The call from the cluster agent to `ateor-gateway` stays inside the cluster and is not encrypted. The chart's NetworkPolicy keeps other pods away from the management port, which needs a CNI that enforces network policies.
 
 ## Declaring an agent
 
@@ -107,6 +133,8 @@ curl -H "X-Session-Id: $SESSION" $AGENT_URL/anything
 | `POST /_ate/v1/sessions/{id}/wake` | Wakes it now |
 | `DELETE /_ate/v1/sessions/{id}` | Deletes it with its saved state |
 
+## Agents calling agents
+
 An agent that calls another agent adds the header `X-Actor-Token` with any value. Agent Substrate replaces the value with a token that identifies the calling session, and `ateor-gateway` refuses the call without it. An agent can suspend its own session with `POST http://ateor-gateway.openchoreo-agent-substrate.svc.cluster.local/_ate/v1/session/suspend` and the same header.
 
 ## Logs
@@ -121,6 +149,22 @@ owner's label. The OpenSearch logs module does.
 The kinds of owner are a list built into the controller. To use another list, mount a
 file in the same form as [`owners.yaml`](../../../internal/ateor/controller/owners.yaml)
 and pass its path with `--owners-file`.
+
+## Managing sessions
+
+Operators manage an agent's sessions through OpenChoreo's API, on the release binding of the component in an environment:
+
+| Call | Does | Action needed |
+|---|---|---|
+| `GET /api/v1alpha1/namespaces/{ns}/releasebindings/{name}/sessions` | Lists the sessions, newest first | `atesession:view` |
+| `GET .../sessions/{id}` | Returns one session | `atesession:view` |
+| `POST .../sessions/{id}/suspend` | Suspends it now | `atesession:update` |
+| `POST .../sessions/{id}/wake` | Wakes it now | `atesession:update` |
+| `DELETE .../sessions/{id}` | Deletes it with its saved state | `atesession:delete` |
+
+Each also needs `releasebinding:view`. The actions can be limited to an environment in a role binding, like the other component actions. A binding that already limits a role with every action to some environments has to name `atesession:*` in its conditions too.
+
+A session that does not exist answers 404. A component with no agent running in the environment yet, a session that is busy, and a data plane that did not answer in time all answer 409 with the reason. After a timeout the change may still complete, so read the session again before repeating it.
 
 ## Local setup
 

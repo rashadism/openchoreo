@@ -3576,6 +3576,21 @@
           "additionalProperties": false,
           "description": "OpenChoreo API specific configuration. Shared settings come from global security.* values.",
           "properties": {
+            "agentSubstrate": {
+              "additionalProperties": false,
+              "description": "Components that run on Agent Substrate, through the agent-substrate-or chart in a data plane.",
+              "properties": {
+                "enabled": {
+                  "default": false,
+                  "description": "Serve the endpoints that list, suspend, wake and delete the sessions of such a component.\nOff by default because they only work against a data plane that has the\nagent-substrate-or chart installed and its cluster agent pointed at it.\n",
+                  "title": "enabled",
+                  "type": "boolean"
+                }
+              },
+              "required": [],
+              "title": "agentSubstrate",
+              "type": "object"
+            },
             "audit": {
               "additionalProperties": false,
               "description": "Audit logging configuration",

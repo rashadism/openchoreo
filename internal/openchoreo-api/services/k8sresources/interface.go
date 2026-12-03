@@ -32,4 +32,11 @@ type Service interface {
 	TriggerCronJob(ctx context.Context, namespaceName, releaseBindingName string, overrides *models.CronJobTriggerRequest) (*models.CronJobTriggerResponse, error)
 	GetEndpointResourceTree(ctx context.Context, namespaceName, endpointReleaseBindingName string) (*K8sResourceTreeResult, error)
 	GetEndpointResourceEvents(ctx context.Context, namespaceName, endpointReleaseBindingName, group, version, kind, name string) (*models.ResourceEventsResponse, error)
+
+	// The sessions of a component that runs on Agent Substrate.
+	ListAteSessions(ctx context.Context, namespaceName, releaseBindingName string, limit int, cursor string) (*models.AteSessionList, error)
+	GetAteSession(ctx context.Context, namespaceName, releaseBindingName, sessionID string) (*models.AteSession, error)
+	SuspendAteSession(ctx context.Context, namespaceName, releaseBindingName, sessionID string) (*models.AteSession, error)
+	WakeAteSession(ctx context.Context, namespaceName, releaseBindingName, sessionID string) (*models.AteSession, error)
+	DeleteAteSession(ctx context.Context, namespaceName, releaseBindingName, sessionID string) error
 }

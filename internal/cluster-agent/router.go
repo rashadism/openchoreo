@@ -11,6 +11,8 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"os"
+	"strings"
 
 	"k8s.io/client-go/rest"
 
@@ -23,6 +25,9 @@ const (
 	backendHTTP       = "http"
 )
 
+// RouteAteGateway is the route to ateor-gateway's management endpoints.
+const RouteAteGateway = "ate"
+
 // RouteConfig represents the configuration for a backend route
 type RouteConfig struct {
 	Name               string
@@ -33,10 +38,12 @@ type RouteConfig struct {
 
 // AuthConfig represents authentication configuration for a route
 type AuthConfig struct {
-	Type     string // "serviceaccount", "bearer", "basic", "none"
-	Token    string
-	Username string
-	Password string
+	Type  string // "serviceaccount", "bearer", "basic", "none"
+	Token string
+	// TokenFile is read on every request and takes the place of Token.
+	TokenFile string
+	Username  string
+	Password  string
 }
 
 // Route represents a configured backend service route. This is used to route requests to different backend services.
@@ -129,16 +136,23 @@ func (r *Router) Route(ctx context.Context, req *messaging.HTTPTunnelRequest) *m
 	}
 
 	httpReq.Header = req.Headers
+	if httpReq.Header == nil {
+		httpReq.Header = http.Header{}
+	}
 
 	// Strip any client-supplied Authorization header for k8s requests. The
 	// transport returned by rest.TransportFor only injects the agent's
 	// ServiceAccount token when no Authorization header is already set, so
 	// leaving a client token here would defeat the intended auth model.
-	if route.Backend == backendKubernetes {
+	// A route with a token file signs in as the agent alone, the same way.
+	if route.Backend == backendKubernetes || route.Auth.TokenFile != "" {
 		httpReq.Header.Del("Authorization")
 	}
 
-	route.applyAuth(httpReq)
+	if err := route.applyAuth(httpReq); err != nil {
+		logger.Error("route credential could not be read", "target", req.Target, "error", err)
+		return messaging.NewHTTPTunnelErrorResponse(req, http.StatusBadGateway, "route credential is not available")
+	}
 
 	resp, err := route.Transport.RoundTrip(httpReq)
 	if err != nil {
@@ -211,11 +225,22 @@ func createRoute(cfg RouteConfig) *Route {
 }
 
 // applyAuth applies authentication to an HTTP request
-func (r *Route) applyAuth(req *http.Request) {
+func (r *Route) applyAuth(req *http.Request) error {
 	switch r.Auth.Type {
 	case "serviceaccount", "bearer":
-		if r.Auth.Token != "" {
-			req.Header.Set("Authorization", "Bearer "+r.Auth.Token)
+		token := r.Auth.Token
+		if r.Auth.TokenFile != "" {
+			raw, err := os.ReadFile(r.Auth.TokenFile)
+			if err != nil {
+				return fmt.Errorf("read token file: %w", err)
+			}
+			token = strings.TrimSpace(string(raw))
+			if token == "" {
+				return fmt.Errorf("token file %s is empty", r.Auth.TokenFile)
+			}
+		}
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
 		}
 	case "basic":
 		if r.Auth.Username != "" && r.Auth.Password != "" {
@@ -224,4 +249,5 @@ func (r *Route) applyAuth(req *http.Request) {
 	case "none":
 		// No authentication
 	}
+	return nil
 }

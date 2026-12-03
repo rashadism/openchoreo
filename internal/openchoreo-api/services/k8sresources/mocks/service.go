@@ -24,6 +24,116 @@ func (_m *MockService) EXPECT() *MockService_Expecter {
 	return &MockService_Expecter{mock: &_m.Mock}
 }
 
+// DeleteAteSession provides a mock function with given fields: ctx, namespaceName, releaseBindingName, sessionID
+func (_m *MockService) DeleteAteSession(ctx context.Context, namespaceName string, releaseBindingName string, sessionID string) error {
+	ret := _m.Called(ctx, namespaceName, releaseBindingName, sessionID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for DeleteAteSession")
+	}
+
+	var r0 error
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) error); ok {
+		r0 = rf(ctx, namespaceName, releaseBindingName, sessionID)
+	} else {
+		r0 = ret.Error(0)
+	}
+
+	return r0
+}
+
+// MockService_DeleteAteSession_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'DeleteAteSession'
+type MockService_DeleteAteSession_Call struct {
+	*mock.Call
+}
+
+// DeleteAteSession is a helper method to define mock.On call
+//   - ctx context.Context
+//   - namespaceName string
+//   - releaseBindingName string
+//   - sessionID string
+func (_e *MockService_Expecter) DeleteAteSession(ctx interface{}, namespaceName interface{}, releaseBindingName interface{}, sessionID interface{}) *MockService_DeleteAteSession_Call {
+	return &MockService_DeleteAteSession_Call{Call: _e.mock.On("DeleteAteSession", ctx, namespaceName, releaseBindingName, sessionID)}
+}
+
+func (_c *MockService_DeleteAteSession_Call) Run(run func(ctx context.Context, namespaceName string, releaseBindingName string, sessionID string)) *MockService_DeleteAteSession_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(string), args[2].(string), args[3].(string))
+	})
+	return _c
+}
+
+func (_c *MockService_DeleteAteSession_Call) Return(_a0 error) *MockService_DeleteAteSession_Call {
+	_c.Call.Return(_a0)
+	return _c
+}
+
+func (_c *MockService_DeleteAteSession_Call) RunAndReturn(run func(context.Context, string, string, string) error) *MockService_DeleteAteSession_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// GetAteSession provides a mock function with given fields: ctx, namespaceName, releaseBindingName, sessionID
+func (_m *MockService) GetAteSession(ctx context.Context, namespaceName string, releaseBindingName string, sessionID string) (*models.AteSession, error) {
+	ret := _m.Called(ctx, namespaceName, releaseBindingName, sessionID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetAteSession")
+	}
+
+	var r0 *models.AteSession
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) (*models.AteSession, error)); ok {
+		return rf(ctx, namespaceName, releaseBindingName, sessionID)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) *models.AteSession); ok {
+		r0 = rf(ctx, namespaceName, releaseBindingName, sessionID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*models.AteSession)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, string, string, string) error); ok {
+		r1 = rf(ctx, namespaceName, releaseBindingName, sessionID)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockService_GetAteSession_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetAteSession'
+type MockService_GetAteSession_Call struct {
+	*mock.Call
+}
+
+// GetAteSession is a helper method to define mock.On call
+//   - ctx context.Context
+//   - namespaceName string
+//   - releaseBindingName string
+//   - sessionID string
+func (_e *MockService_Expecter) GetAteSession(ctx interface{}, namespaceName interface{}, releaseBindingName interface{}, sessionID interface{}) *MockService_GetAteSession_Call {
+	return &MockService_GetAteSession_Call{Call: _e.mock.On("GetAteSession", ctx, namespaceName, releaseBindingName, sessionID)}
+}
+
+func (_c *MockService_GetAteSession_Call) Run(run func(ctx context.Context, namespaceName string, releaseBindingName string, sessionID string)) *MockService_GetAteSession_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(string), args[2].(string), args[3].(string))
+	})
+	return _c
+}
+
+func (_c *MockService_GetAteSession_Call) Return(_a0 *models.AteSession, _a1 error) *MockService_GetAteSession_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockService_GetAteSession_Call) RunAndReturn(run func(context.Context, string, string, string) (*models.AteSession, error)) *MockService_GetAteSession_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // GetEndpointResourceEvents provides a mock function with given fields: ctx, namespaceName, endpointReleaseBindingName, group, version, kind, name
 func (_m *MockService) GetEndpointResourceEvents(ctx context.Context, namespaceName string, endpointReleaseBindingName string, group string, version string, kind string, name string) (*models.ResourceEventsResponse, error) {
 	ret := _m.Called(ctx, namespaceName, endpointReleaseBindingName, group, version, kind, name)
@@ -335,6 +445,129 @@ func (_c *MockService_GetResourceTree_Call) RunAndReturn(run func(context.Contex
 	return _c
 }
 
+// ListAteSessions provides a mock function with given fields: ctx, namespaceName, releaseBindingName, limit, cursor
+func (_m *MockService) ListAteSessions(ctx context.Context, namespaceName string, releaseBindingName string, limit int, cursor string) (*models.AteSessionList, error) {
+	ret := _m.Called(ctx, namespaceName, releaseBindingName, limit, cursor)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ListAteSessions")
+	}
+
+	var r0 *models.AteSessionList
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, int, string) (*models.AteSessionList, error)); ok {
+		return rf(ctx, namespaceName, releaseBindingName, limit, cursor)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, int, string) *models.AteSessionList); ok {
+		r0 = rf(ctx, namespaceName, releaseBindingName, limit, cursor)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*models.AteSessionList)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, string, string, int, string) error); ok {
+		r1 = rf(ctx, namespaceName, releaseBindingName, limit, cursor)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockService_ListAteSessions_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ListAteSessions'
+type MockService_ListAteSessions_Call struct {
+	*mock.Call
+}
+
+// ListAteSessions is a helper method to define mock.On call
+//   - ctx context.Context
+//   - namespaceName string
+//   - releaseBindingName string
+//   - limit int
+//   - cursor string
+func (_e *MockService_Expecter) ListAteSessions(ctx interface{}, namespaceName interface{}, releaseBindingName interface{}, limit interface{}, cursor interface{}) *MockService_ListAteSessions_Call {
+	return &MockService_ListAteSessions_Call{Call: _e.mock.On("ListAteSessions", ctx, namespaceName, releaseBindingName, limit, cursor)}
+}
+
+func (_c *MockService_ListAteSessions_Call) Run(run func(ctx context.Context, namespaceName string, releaseBindingName string, limit int, cursor string)) *MockService_ListAteSessions_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(string), args[2].(string), args[3].(int), args[4].(string))
+	})
+	return _c
+}
+
+func (_c *MockService_ListAteSessions_Call) Return(_a0 *models.AteSessionList, _a1 error) *MockService_ListAteSessions_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockService_ListAteSessions_Call) RunAndReturn(run func(context.Context, string, string, int, string) (*models.AteSessionList, error)) *MockService_ListAteSessions_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// SuspendAteSession provides a mock function with given fields: ctx, namespaceName, releaseBindingName, sessionID
+func (_m *MockService) SuspendAteSession(ctx context.Context, namespaceName string, releaseBindingName string, sessionID string) (*models.AteSession, error) {
+	ret := _m.Called(ctx, namespaceName, releaseBindingName, sessionID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for SuspendAteSession")
+	}
+
+	var r0 *models.AteSession
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) (*models.AteSession, error)); ok {
+		return rf(ctx, namespaceName, releaseBindingName, sessionID)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) *models.AteSession); ok {
+		r0 = rf(ctx, namespaceName, releaseBindingName, sessionID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*models.AteSession)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, string, string, string) error); ok {
+		r1 = rf(ctx, namespaceName, releaseBindingName, sessionID)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockService_SuspendAteSession_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'SuspendAteSession'
+type MockService_SuspendAteSession_Call struct {
+	*mock.Call
+}
+
+// SuspendAteSession is a helper method to define mock.On call
+//   - ctx context.Context
+//   - namespaceName string
+//   - releaseBindingName string
+//   - sessionID string
+func (_e *MockService_Expecter) SuspendAteSession(ctx interface{}, namespaceName interface{}, releaseBindingName interface{}, sessionID interface{}) *MockService_SuspendAteSession_Call {
+	return &MockService_SuspendAteSession_Call{Call: _e.mock.On("SuspendAteSession", ctx, namespaceName, releaseBindingName, sessionID)}
+}
+
+func (_c *MockService_SuspendAteSession_Call) Run(run func(ctx context.Context, namespaceName string, releaseBindingName string, sessionID string)) *MockService_SuspendAteSession_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(string), args[2].(string), args[3].(string))
+	})
+	return _c
+}
+
+func (_c *MockService_SuspendAteSession_Call) Return(_a0 *models.AteSession, _a1 error) *MockService_SuspendAteSession_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockService_SuspendAteSession_Call) RunAndReturn(run func(context.Context, string, string, string) (*models.AteSession, error)) *MockService_SuspendAteSession_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // TriggerCronJob provides a mock function with given fields: ctx, namespaceName, releaseBindingName, overrides
 func (_m *MockService) TriggerCronJob(ctx context.Context, namespaceName string, releaseBindingName string, overrides *models.CronJobTriggerRequest) (*models.CronJobTriggerResponse, error) {
 	ret := _m.Called(ctx, namespaceName, releaseBindingName, overrides)
@@ -392,6 +625,67 @@ func (_c *MockService_TriggerCronJob_Call) Return(_a0 *models.CronJobTriggerResp
 }
 
 func (_c *MockService_TriggerCronJob_Call) RunAndReturn(run func(context.Context, string, string, *models.CronJobTriggerRequest) (*models.CronJobTriggerResponse, error)) *MockService_TriggerCronJob_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// WakeAteSession provides a mock function with given fields: ctx, namespaceName, releaseBindingName, sessionID
+func (_m *MockService) WakeAteSession(ctx context.Context, namespaceName string, releaseBindingName string, sessionID string) (*models.AteSession, error) {
+	ret := _m.Called(ctx, namespaceName, releaseBindingName, sessionID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for WakeAteSession")
+	}
+
+	var r0 *models.AteSession
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) (*models.AteSession, error)); ok {
+		return rf(ctx, namespaceName, releaseBindingName, sessionID)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) *models.AteSession); ok {
+		r0 = rf(ctx, namespaceName, releaseBindingName, sessionID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*models.AteSession)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, string, string, string) error); ok {
+		r1 = rf(ctx, namespaceName, releaseBindingName, sessionID)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockService_WakeAteSession_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'WakeAteSession'
+type MockService_WakeAteSession_Call struct {
+	*mock.Call
+}
+
+// WakeAteSession is a helper method to define mock.On call
+//   - ctx context.Context
+//   - namespaceName string
+//   - releaseBindingName string
+//   - sessionID string
+func (_e *MockService_Expecter) WakeAteSession(ctx interface{}, namespaceName interface{}, releaseBindingName interface{}, sessionID interface{}) *MockService_WakeAteSession_Call {
+	return &MockService_WakeAteSession_Call{Call: _e.mock.On("WakeAteSession", ctx, namespaceName, releaseBindingName, sessionID)}
+}
+
+func (_c *MockService_WakeAteSession_Call) Run(run func(ctx context.Context, namespaceName string, releaseBindingName string, sessionID string)) *MockService_WakeAteSession_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(string), args[2].(string), args[3].(string))
+	})
+	return _c
+}
+
+func (_c *MockService_WakeAteSession_Call) Return(_a0 *models.AteSession, _a1 error) *MockService_WakeAteSession_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockService_WakeAteSession_Call) RunAndReturn(run func(context.Context, string, string, string) (*models.AteSession, error)) *MockService_WakeAteSession_Call {
 	_c.Call.Return(run)
 	return _c
 }

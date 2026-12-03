@@ -14,6 +14,29 @@
           "title": "affinity",
           "type": "object"
         },
+        "agentSubstrate": {
+          "additionalProperties": false,
+          "description": "Route to ateor-gateway, for a data plane that has the agent-substrate-or chart installed. The control plane manages the sessions of agents through it.",
+          "properties": {
+            "gatewayURL": {
+              "default": "",
+              "description": "URL of ateor-gateway's management endpoints, for example http://ateor-gateway-admin.openchoreo-agent-substrate.svc.cluster.local. Empty means no route.",
+              "pattern": "^(https?://[^/?#@\\s]+/?)?$",
+              "title": "gatewayURL",
+              "type": "string"
+            },
+            "tokenAudience": {
+              "default": "ateor-gateway",
+              "description": "Audience of the ServiceAccount token the cluster agent presents to ateor-gateway. Must match the gateway's.",
+              "minLength": 1,
+              "title": "tokenAudience",
+              "type": "string"
+            }
+          },
+          "required": [],
+          "title": "agentSubstrate",
+          "type": "object"
+        },
         "extraEnvs": {
           "default": [],
           "description": "Additional environment variables to set in the cluster agent container. Each entry must specify exactly one of 'value' (literal) or 'valueFrom.secretKeyRef' (reference to an existing Kubernetes Secret).",

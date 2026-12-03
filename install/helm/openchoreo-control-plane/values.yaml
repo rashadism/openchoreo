@@ -2073,6 +2073,21 @@ openchoreoApi:
         idClaim: "username"
     # @schema
     # type: object
+    # description: Components that run on Agent Substrate, through the agent-substrate-or chart in a data plane.
+    # additionalProperties: false
+    # @schema
+    agentSubstrate:
+      # @schema
+      # type: boolean
+      # description: |
+      #   Serve the endpoints that list, suspend, wake and delete the sessions of such a component.
+      #   Off by default because they only work against a data plane that has the
+      #   agent-substrate-or chart installed and its cluster agent pointed at it.
+      # default: false
+      # @schema
+      enabled: false
+    # @schema
+    # type: object
     # description: "`occ remote` remote-connect: resolve/authorize endpoints + the per-project+env remote-agent the control plane provisions into the data plane."
     # @schema
     remoteConnect:

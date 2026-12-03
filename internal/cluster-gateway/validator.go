@@ -45,6 +45,7 @@ func NewRequestValidator() *RequestValidator {
 			"k8s":        true,
 			"monitoring": true,
 			"logs":       true,
+			"ate":        true,
 		},
 	}
 }

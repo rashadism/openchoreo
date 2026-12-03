@@ -27,4 +27,24 @@ var (
 	ErrCronJobNotFound           = errors.New("cronjob not found in rendered release")
 	ErrTriggerConflict           = errors.New("a job with the same name already exists, retry the trigger")
 	ErrTriggerContainerAmbiguous = errors.New("cannot determine which container to apply args to")
+
+	ErrNotAteWorkload      = errors.New("release binding component is not an ate workload")
+	ErrAteTemplateNotFound = errors.New("the component's AteTemplate was not found in the data plane")
+	// ErrAteTemplateAmbiguous means the release names more than one AteTemplate, or one outside its namespace.
+	ErrAteTemplateAmbiguous = errors.New("the component's rendered release does not name exactly one AteTemplate in its own namespace")
+	ErrAteSessionNotFound   = errors.New("session not found")
+	// ErrAteNotInstalled means the data plane's cluster agent has no route to ateor-gateway.
+	ErrAteNotInstalled = errors.New("Agent Substrate support is not installed in the data plane")
+	ErrAteInvalidQuery = errors.New("invalid session query")
+	// ErrAteTimeout means no answer in time. A suspend, wake or delete may still complete.
+	ErrAteTimeout = errors.New("the data plane did not answer in time")
+	// ErrAteBusy means the data plane is handling too many session calls.
+	ErrAteBusy = errors.New("the data plane is busy")
 )
+
+// AteSessionConflictError means the session cannot take the operation right now.
+type AteSessionConflictError struct {
+	Message string
+}
+
+func (e *AteSessionConflictError) Error() string { return e.Message }

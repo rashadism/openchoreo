@@ -291,3 +291,91 @@ func TestTriggerCronJob_AuthzCheck(t *testing.T) {
 		require.Empty(t, pdp.Captured)
 	})
 }
+
+// --- AteSessions ---
+
+func TestAteSessions_AuthzCheck(t *testing.T) {
+	const sessionID = "b4c7157d-edb4-4b88-aa74-90dcbaf4846b"
+	session := &models.AteSession{ID: sessionID, State: "Ready"}
+	calls := map[string]struct {
+		action string
+		call   func(k8sresources.Service) error
+		expect func(*mocks.MockService)
+	}{
+		"list": {"atesession:view",
+			func(s k8sresources.Service) error {
+				_, err := s.ListAteSessions(testutil.AuthzContext(), "ns-1", "rb-1", 10, "")
+				return err
+			},
+			func(m *mocks.MockService) {
+				m.On("ListAteSessions", mock.Anything, "ns-1", "rb-1", 10, "").Return(&models.AteSessionList{}, nil)
+			}},
+		"get": {"atesession:view",
+			func(s k8sresources.Service) error {
+				_, err := s.GetAteSession(testutil.AuthzContext(), "ns-1", "rb-1", sessionID)
+				return err
+			},
+			func(m *mocks.MockService) {
+				m.On("GetAteSession", mock.Anything, "ns-1", "rb-1", sessionID).Return(session, nil)
+			}},
+		"suspend": {"atesession:update",
+			func(s k8sresources.Service) error {
+				_, err := s.SuspendAteSession(testutil.AuthzContext(), "ns-1", "rb-1", sessionID)
+				return err
+			},
+			func(m *mocks.MockService) {
+				m.On("SuspendAteSession", mock.Anything, "ns-1", "rb-1", sessionID).Return(session, nil)
+			}},
+		"wake": {"atesession:update",
+			func(s k8sresources.Service) error {
+				_, err := s.WakeAteSession(testutil.AuthzContext(), "ns-1", "rb-1", sessionID)
+				return err
+			},
+			func(m *mocks.MockService) {
+				m.On("WakeAteSession", mock.Anything, "ns-1", "rb-1", sessionID).Return(session, nil)
+			}},
+		"delete": {"atesession:delete",
+			func(s k8sresources.Service) error {
+				return s.DeleteAteSession(testutil.AuthzContext(), "ns-1", "rb-1", sessionID)
+			},
+			func(m *mocks.MockService) {
+				m.On("DeleteAteSession", mock.Anything, "ns-1", "rb-1", sessionID).Return(nil)
+			}},
+	}
+	for name, tc := range calls {
+		t.Run(name+" checks the binding, then the session action on its component", func(t *testing.T) {
+			pdp := testutil.AllowPDP()
+			mockSvc, svc := newAuthzSvcWithRB(t, pdp)
+			tc.expect(mockSvc)
+			require.NoError(t, tc.call(svc))
+			require.Len(t, pdp.Captured, 2)
+			testutil.RequireEvalRequest(t, pdp.Captured[0],
+				"releasebinding:view", "releasebinding", "rb-1",
+				authzcore.ResourceHierarchy{Namespace: "ns-1", Project: "proj-1", Component: "comp-1"})
+			testutil.RequireEvalRequest(t, pdp.Captured[1],
+				tc.action, "component", "comp-1",
+				authzcore.ResourceHierarchy{Namespace: "ns-1", Project: "proj-1", Component: "comp-1"})
+			require.Equal(t, "ns-1/dev", pdp.Captured[1].Context.Resource.Environment)
+		})
+
+		t.Run(name+" is refused without the session action", func(t *testing.T) {
+			pdp := &actionPDP{allowed: []string{"releasebinding:view", "releasebinding:update", "component:view"}}
+			_, svc := newAuthzSvcWithRB(t, pdp)
+			require.ErrorIs(t, tc.call(svc), services.ErrForbidden)
+		})
+
+		t.Run(name+" is refused without sight of the binding", func(t *testing.T) {
+			pdp := &actionPDP{allowed: []string{tc.action}}
+			_, svc := newAuthzSvcWithRB(t, pdp)
+			require.ErrorIs(t, tc.call(svc), services.ErrForbidden)
+			require.Len(t, pdp.Captured, 1, "the session action is not even asked about")
+		})
+	}
+
+	t.Run("viewing does not allow control", func(t *testing.T) {
+		pdp := &actionPDP{allowed: []string{"releasebinding:view", "atesession:view"}}
+		_, svc := newAuthzSvcWithRB(t, pdp)
+		require.ErrorIs(t, calls["suspend"].call(svc), services.ErrForbidden)
+		require.ErrorIs(t, calls["delete"].call(svc), services.ErrForbidden)
+	})
+}

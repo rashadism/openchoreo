@@ -455,6 +455,23 @@ type ResourcePodLogsResponse struct {
 	LogEntries []PodLogEntry `json:"logEntries"`
 }
 
+// AteSession is one session of a component that runs on Agent Substrate.
+type AteSession struct {
+	ID           string    `json:"id"`
+	State        string    `json:"state"`
+	ActorState   string    `json:"actorState,omitempty"`
+	Revision     string    `json:"revision"`
+	Message      string    `json:"message,omitempty"`
+	CreatedAt    time.Time `json:"createdAt"`
+	LastActivity time.Time `json:"lastActivity"`
+}
+
+// AteSessionList is one page of sessions.
+type AteSessionList struct {
+	Items      []AteSession `json:"items"`
+	NextCursor string       `json:"nextCursor,omitempty"`
+}
+
 // CronJobTriggerResponse describes the Job created from a manual cronjob trigger.
 type CronJobTriggerResponse struct {
 	JobName     string `json:"jobName"`

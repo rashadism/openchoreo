@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/oapi-codegen/runtime"
+	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
 const (
@@ -587,6 +588,37 @@ type AllowedEndpointType struct {
 
 	// Ref Reference to an EndpointType or ClusterEndpointType template.
 	Ref EndpointTypeRef `json:"ref"`
+}
+
+// AteSession One session of a component that runs on Agent Substrate
+type AteSession struct {
+	// ActorState Whether the session's sandbox is running or suspended, as Agent Substrate reports it. Absent when the session is not Ready or its sandbox could not be read.
+	ActorState *string   `json:"actorState,omitempty"`
+	CreatedAt  time.Time `json:"createdAt"`
+
+	// Id Session ID. The caller that started the session uses it to reach it.
+	Id string `json:"id"`
+
+	// LastActivity When the session last served a call or reported work
+	LastActivity time.Time `json:"lastActivity"`
+
+	// Message Why the session is in its state, when there is something to say
+	Message *string `json:"message,omitempty"`
+
+	// Revision The revision of the component the session runs on
+	Revision string `json:"revision"`
+
+	// State The session's state as the platform records it: Creating, Ready, Failed, Deleting, or Lost when its sandbox no longer exists.
+	State string `json:"state"`
+}
+
+// AteSessionList defines model for AteSessionList.
+type AteSessionList struct {
+	Items []AteSession `json:"items"`
+
+	// Pagination Cursor-based pagination metadata. Uses Kubernetes-native continuation tokens
+	// for efficient pagination through large result sets.
+	Pagination Pagination `json:"pagination"`
 }
 
 // AuditLogsFeature Audit trail read path
@@ -5401,6 +5433,9 @@ type WorkloadSpec struct {
 // WorkloadStatus Observed state of a Workload
 type WorkloadStatus = map[string]interface{}
 
+// AteSessionIdParam defines model for AteSessionIdParam.
+type AteSessionIdParam = openapi_types.UUID
+
 // ClusterComponentTypeNameParam defines model for ClusterComponentTypeNameParam.
 type ClusterComponentTypeNameParam = string
 
@@ -6419,6 +6454,16 @@ type HandleAutoBuildParams struct {
 
 	// XHubSignature Bitbucket webhook HMAC-SHA256 signature (`sha256=<hex>`) used to validate Bitbucket events.
 	XHubSignature *string `json:"X-Hub-Signature,omitempty"`
+}
+
+// ListReleaseBindingAteSessionsParams defines parameters for ListReleaseBindingAteSessions.
+type ListReleaseBindingAteSessionsParams struct {
+	// Limit Maximum number of items to return per page
+	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor Opaque pagination cursor from a previous response.
+	// Pass the `nextCursor` value from pagination metadata to fetch the next page.
+	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
 // ListSecretsParams defines parameters for ListSecrets.

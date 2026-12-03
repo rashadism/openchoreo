@@ -9,7 +9,9 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -532,4 +534,43 @@ type errReader struct{}
 
 func (e *errReader) Read(_ []byte) (int, error) {
 	return 0, fmt.Errorf("simulated read error")
+}
+
+func TestRoute_TokenFileReplacesClientAuthorization(t *testing.T) {
+	tokenFile := filepath.Join(t.TempDir(), "token")
+	require.NoError(t, os.WriteFile(tokenFile, []byte("first-token\n"), 0o600))
+	var seen []string
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen = append(seen, r.Header.Get("Authorization"))
+	}))
+	defer backend.Close()
+
+	route := createRoute(RouteConfig{Name: RouteAteGateway, Endpoint: backend.URL,
+		Auth: AuthConfig{Type: "serviceaccount", TokenFile: tokenFile}})
+	router := newTestRouter(t, map[string]*Route{RouteAteGateway: route})
+	request := func() *messaging.HTTPTunnelResponse {
+		return router.Route(context.Background(), &messaging.HTTPTunnelRequest{
+			Target: RouteAteGateway, Method: http.MethodGet, Path: "/v1/x",
+			Headers: http.Header{"Authorization": []string{"Bearer client-supplied-token"}},
+		})
+	}
+
+	assert.Equal(t, http.StatusOK, request().StatusCode)
+	// The kubelet rewrites the file, and the next request uses the new token.
+	require.NoError(t, os.WriteFile(tokenFile, []byte("second-token"), 0o600))
+	assert.Equal(t, http.StatusOK, request().StatusCode)
+	assert.Equal(t, []string{"Bearer first-token", "Bearer second-token"}, seen)
+
+	// Without headers of its own, the request still gets the route's credential.
+	assert.Equal(t, http.StatusOK, router.Route(context.Background(), &messaging.HTTPTunnelRequest{
+		Target: RouteAteGateway, Method: http.MethodGet, Path: "/v1/x",
+	}).StatusCode)
+	assert.Equal(t, "Bearer second-token", seen[2])
+
+	// An empty or missing token file must not let the caller's own header through.
+	require.NoError(t, os.WriteFile(tokenFile, []byte("\n"), 0o600))
+	assert.Equal(t, http.StatusBadGateway, request().StatusCode)
+	require.NoError(t, os.Remove(tokenFile))
+	assert.Equal(t, http.StatusBadGateway, request().StatusCode)
+	assert.Len(t, seen, 3, "a request without the route's credential is not sent")
 }

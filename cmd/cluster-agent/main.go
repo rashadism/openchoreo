@@ -8,8 +8,10 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"net/url"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -42,6 +44,7 @@ func main() {
 	)
 
 	var kubeconfig string
+	var ateGatewayURL, ateGatewayTokenFile string
 
 	flag.StringVar(&serverURL, "server-url",
 		cmdutil.GetEnv("SERVER_URL", "wss://cluster-gateway:8443/ws"),
@@ -63,6 +66,11 @@ func main() {
 		"Path to server CA certificate for verification")
 	flag.StringVar(&kubeconfig, "kubeconfig", cmdutil.GetEnv("KUBECONFIG", ""),
 		"Path to kubeconfig file (for local development, defaults to in-cluster config)")
+	flag.StringVar(&ateGatewayURL, "ate-gateway-url", cmdutil.GetEnv("ATE_GATEWAY_URL", ""),
+		"URL of ateor-gateway's management endpoints, for data planes that run Agent Substrate (empty: no route)")
+	flag.StringVar(&ateGatewayTokenFile, "ate-gateway-token-file",
+		cmdutil.GetEnv("ATE_GATEWAY_TOKEN_FILE", "/var/run/secrets/ateor-gateway/token"),
+		"Path to a ServiceAccount token issued for ateor-gateway")
 	flag.DurationVar(&reconnectDelay, "reconnect-delay", defaultReconnectDelay, "Delay between reconnection attempts")
 	flag.DurationVar(&heartbeatInterval, "heartbeat-interval", defaultHeartbeatInterval, "Heartbeat message interval")
 	flag.DurationVar(&requestTimeout, "request-timeout", defaultRequestTimeout, "Request timeout duration")
@@ -123,6 +131,17 @@ func main() {
 		RequestTimeout:    requestTimeout,
 		Routes:            []agentclient.RouteConfig{}, // Empty for now, can be loaded from config file later
 	}
+	if ateGatewayURL != "" {
+		if err := validateBackendURL(ateGatewayURL); err != nil {
+			logger.Error("invalid --ate-gateway-url", "error", err)
+			os.Exit(1)
+		}
+		config.Routes = append(config.Routes, agentclient.RouteConfig{
+			Name:     agentclient.RouteAteGateway,
+			Endpoint: strings.TrimSuffix(ateGatewayURL, "/"),
+			Auth:     agentclient.AuthConfig{Type: "serviceaccount", TokenFile: ateGatewayTokenFile},
+		})
+	}
 
 	agent, err := agentclient.New(config, k8sClient, k8sConfig, dynamicClient, logger)
 	if err != nil {
@@ -141,4 +160,19 @@ func main() {
 	}
 
 	logger.Info("agent shutdown completed")
+}
+
+// validateBackendURL accepts only a plain origin, since the route sends the agent's credential to it.
+func validateBackendURL(raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return err
+	}
+	if (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return fmt.Errorf("%q is not an http or https URL", raw)
+	}
+	if u.User != nil || u.RawQuery != "" || u.Fragment != "" || strings.Trim(u.Path, "/") != "" {
+		return fmt.Errorf("%q must be an origin without credentials, path or query", raw)
+	}
+	return nil
 }

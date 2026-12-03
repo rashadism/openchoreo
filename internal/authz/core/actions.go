@@ -289,6 +289,11 @@ const (
 	ActionUpdateAuthzRoleBinding = "authzrolebinding:update"
 	ActionDeleteAuthzRoleBinding = "authzrolebinding:delete"
 
+	// AteSession actions. update covers suspending and waking a session.
+	ActionViewAteSession   = "atesession:view"
+	ActionUpdateAteSession = "atesession:update"
+	ActionDeleteAteSession = "atesession:delete"
+
 	// Logs actions
 	ActionViewLogs = "logs:view"
 
@@ -624,6 +629,11 @@ var systemActions = []Action{
 
 	// logs (dynamic scope: namespace or component depending on query)
 	{Name: ActionViewLogs, LowestScope: ScopeComponent, IsInternal: false},
+
+	// atesession
+	{Name: ActionViewAteSession, LowestScope: ScopeComponent, IsInternal: false},
+	{Name: ActionUpdateAteSession, LowestScope: ScopeComponent, IsInternal: false},
+	{Name: ActionDeleteAteSession, LowestScope: ScopeComponent, IsInternal: false},
 
 	// events (dynamic scope: namespace, project, component depending on query)
 	{Name: ActionViewEvents, LowestScope: ScopeComponent, IsInternal: false},

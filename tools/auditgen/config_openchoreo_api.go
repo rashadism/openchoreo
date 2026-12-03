@@ -27,6 +27,22 @@ var apiGenerateReleaseOverride = auditgen.OperationDef{
 	Category: "CategoryManagement",
 }
 
+// apiAteSessionOverrides are needed because suspend and wake are verbs the derivation does not know.
+var apiAteSessionOverrides = []auditgen.OperationDef{
+	{
+		ID: "SuspendReleaseBindingAteSession", Action: "suspend_ate_session", ResourceType: "atesession",
+		Category: "CategoryManagement", RESTResourceParam: "sessionId",
+	},
+	{
+		ID: "WakeReleaseBindingAteSession", Action: "wake_ate_session", ResourceType: "atesession",
+		Category: "CategoryManagement", RESTResourceParam: "sessionId",
+	},
+	{
+		ID: "DeleteReleaseBindingAteSession", Action: "delete_ate_session", ResourceType: "atesession",
+		Category: "CategoryManagement", RESTResourceParam: "sessionId",
+	},
+}
+
 // apiAccessReadOverrides define the reads audited for what they disclose:
 // secret values and live container logs. Derivation has no verb for a GET, so
 // an override is the only way a read gets a definition.
@@ -126,6 +142,9 @@ func apiConfig() auditgen.Config {
 		apiGenerateReleaseOverride.ID: apiGenerateReleaseOverride,
 	}
 	for _, def := range apiAccessReadOverrides {
+		overrides[def.ID] = def
+	}
+	for _, def := range apiAteSessionOverrides {
 		overrides[def.ID] = def
 	}
 	return auditgen.Config{
