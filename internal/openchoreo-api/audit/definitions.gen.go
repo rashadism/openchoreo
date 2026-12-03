@@ -327,6 +327,10 @@ func generatedOperationDefs() []audit.OperationDef {
 			Category: audit.CategoryManagement, RESTResourceParam: "releaseBindingName",
 		},
 		{
+			ID: "DeleteReleaseBindingAteSession", Action: "delete_ate_session", ResourceType: "atesession",
+			Category: audit.CategoryManagement, RESTResourceParam: "sessionId",
+		},
+		{
 			ID: "DeleteResource", Action: "delete_resource", ResourceType: "resource",
 			Category: audit.CategoryManagement, RESTResourceParam: "resourceName",
 		},
@@ -389,6 +393,10 @@ func generatedOperationDefs() []audit.OperationDef {
 		{
 			ID: "ListSecrets", Action: "list_secrets", ResourceType: "secret",
 			Category: audit.CategoryAccess,
+		},
+		{
+			ID: "SuspendReleaseBindingAteSession", Action: "suspend_ate_session", ResourceType: "atesession",
+			Category: audit.CategoryManagement, RESTResourceParam: "sessionId",
 		},
 		{
 			ID: "TriggerReleaseBindingCronJob", Action: "trigger_release_binding_cron_job", ResourceType: "releasebinding",
@@ -549,6 +557,10 @@ func generatedOperationDefs() []audit.OperationDef {
 		{
 			ID: "UpdateWorkload", Action: "update_workload", ResourceType: "workload",
 			Category: audit.CategoryManagement, RESTResourceParam: "workloadName",
+		},
+		{
+			ID: "WakeReleaseBindingAteSession", Action: "wake_ate_session", ResourceType: "atesession",
+			Category: audit.CategoryManagement, RESTResourceParam: "sessionId",
 		},
 	}
 }

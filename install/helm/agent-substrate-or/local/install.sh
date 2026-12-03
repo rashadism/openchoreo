@@ -16,6 +16,7 @@ SYSTEM_NS="ate-system"
 PODCERT_NS="podcertificate-controller-system"
 ATEOR_NS="openchoreo-agent-substrate"
 CONTROL_PLANE_NS="openchoreo-control-plane"
+DATA_PLANE_NS="openchoreo-data-plane"
 IMAGE_PREFIX="cr.openchoreo.dev/openchoreo"
 IMAGE_TAG="latest-dev"
 # OpenChoreo's workflow plane registry, as the host and the cluster see it.
@@ -278,18 +279,30 @@ install_openchoreo() {
     "$K3D_INSTALL" --cluster-name "$CLUSTER_NAME" ${args[@]+"${args[@]}"}
 }
 
-# The released control plane does not know the ate workload type yet, so its
-# CRDs and controller manager come from the checkout.
-update_control_plane() {
-    step "Updating the OpenChoreo control plane from the checkout"
-    local crd
+# The ate workload type and the session endpoints come from the checkout.
+update_openchoreo() {
+    step "Updating OpenChoreo from the checkout"
+    local crd deployment
     for crd in components componenttypes clustercomponenttypes componentreleases; do
         $KUBECTL apply --server-side --force-conflicts \
             -f "${ROOT}/install/helm/openchoreo-control-plane/crds/openchoreo.dev_${crd}.yaml" >/dev/null
     done
-    build_images controller
-    $KUBECTL -n "$CONTROL_PLANE_NS" rollout restart deployment/controller-manager
-    $KUBECTL -n "$CONTROL_PLANE_NS" rollout status deployment/controller-manager --timeout=5m
+    build_images controller openchoreo-api cluster-gateway cluster-agent
+
+    # The session endpoints are off by default.
+    $KUBECTL -n "$CONTROL_PLANE_NS" set env deployment/openchoreo-api OC_API__AGENT_SUBSTRATE__ENABLED=true >/dev/null
+    for deployment in controller-manager openchoreo-api cluster-gateway; do
+        $KUBECTL -n "$CONTROL_PLANE_NS" rollout restart "deployment/${deployment}"
+    done
+    for deployment in controller-manager openchoreo-api cluster-gateway; do
+        $KUBECTL -n "$CONTROL_PLANE_NS" rollout status "deployment/${deployment}" --timeout=5m
+    done
+
+    $HELM upgrade openchoreo-data-plane "${ROOT}/install/helm/openchoreo-data-plane" \
+        --namespace "$DATA_PLANE_NS" --reset-then-reuse-values \
+        --set "clusterAgent.agentSubstrate.gatewayURL=http://ateor-gateway-admin.${ATEOR_NS}.svc.cluster.local"
+    $KUBECTL -n "$DATA_PLANE_NS" rollout restart deployment/cluster-agent-dataplane
+    $KUBECTL -n "$DATA_PLANE_NS" rollout status deployment/cluster-agent-dataplane --timeout=5m
 }
 
 build_images() {
@@ -336,7 +349,7 @@ main() {
     create_cluster
     install_substrate
     install_openchoreo
-    update_control_plane
+    update_openchoreo
     install_chart
     echo ""
     info "Agent Substrate: ${SUBSTRATE_TAG} in namespace ${SYSTEM_NS}"

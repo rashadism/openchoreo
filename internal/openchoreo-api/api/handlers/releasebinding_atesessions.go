@@ -1,0 +1,254 @@
+// Copyright 2026 The OpenChoreo Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package handlers
+
+import (
+	"context"
+	"errors"
+	"net/http"
+
+	"github.com/openchoreo/openchoreo/internal/openchoreo-api/api/gen"
+	"github.com/openchoreo/openchoreo/internal/openchoreo-api/models"
+	"github.com/openchoreo/openchoreo/internal/openchoreo-api/services"
+	k8sresourcessvc "github.com/openchoreo/openchoreo/internal/openchoreo-api/services/k8sresources"
+)
+
+const (
+	ateDisabledMessage     = "Agent Substrate support is not enabled in this control plane"
+	ateNotInstalledMessage = "Agent Substrate support is not installed in the environment's data plane"
+	ateNotRenderedMessage  = "The component has no AteTemplate in this environment yet"
+	ateAmbiguousMessage    = "The component's release does not render exactly one AteTemplate in its own namespace"
+	ateTimeoutMessage      = "The data plane did not answer in time. A change that was asked for may still complete"
+	ateBusyMessage         = "The data plane is handling too many session calls. Try again shortly"
+
+	ateMaxSessionPage = 100
+)
+
+type ateSessionFailure struct {
+	status  int
+	message string
+	// resource names what was not found, for a 404.
+	resource string
+}
+
+func (h *Handler) ateEnabled() bool {
+	return h.Config != nil && h.Config.AgentSubstrate.Enabled
+}
+
+func (h *Handler) ateSessionFailure(err error) ateSessionFailure {
+	var busy *k8sresourcessvc.AteSessionConflictError
+	switch {
+	case errors.Is(err, services.ErrForbidden):
+		return ateSessionFailure{status: http.StatusForbidden}
+	case errors.Is(err, k8sresourcessvc.ErrNotAteWorkload):
+		return ateSessionFailure{status: http.StatusBadRequest,
+			message: "Sessions are only available for components with workload type ate"}
+	case errors.Is(err, k8sresourcessvc.ErrAteInvalidQuery):
+		return ateSessionFailure{status: http.StatusBadRequest, message: "The limit or cursor is not valid"}
+	case errors.Is(err, k8sresourcessvc.ErrReleaseBindingNotFound):
+		return ateSessionFailure{status: http.StatusNotFound, resource: "ReleaseBinding"}
+	case errors.Is(err, k8sresourcessvc.ErrComponentReleaseNotFound):
+		return ateSessionFailure{status: http.StatusNotFound, resource: "ComponentRelease"}
+	case errors.Is(err, k8sresourcessvc.ErrRenderedReleaseNotFound):
+		return ateSessionFailure{status: http.StatusNotFound, resource: "RenderedRelease"}
+	case errors.Is(err, k8sresourcessvc.ErrEnvironmentNotFound):
+		return ateSessionFailure{status: http.StatusNotFound, resource: "Environment"}
+	case errors.Is(err, k8sresourcessvc.ErrAteTemplateNotFound):
+		return ateSessionFailure{status: http.StatusConflict, message: ateNotRenderedMessage}
+	case errors.Is(err, k8sresourcessvc.ErrAteTemplateAmbiguous):
+		return ateSessionFailure{status: http.StatusConflict, message: ateAmbiguousMessage}
+	case errors.Is(err, k8sresourcessvc.ErrAteTimeout):
+		return ateSessionFailure{status: http.StatusConflict, message: ateTimeoutMessage}
+	case errors.Is(err, k8sresourcessvc.ErrAteBusy):
+		return ateSessionFailure{status: http.StatusConflict, message: ateBusyMessage}
+	case errors.Is(err, k8sresourcessvc.ErrAteSessionNotFound):
+		return ateSessionFailure{status: http.StatusNotFound, resource: "Session"}
+	case errors.As(err, &busy):
+		return ateSessionFailure{status: http.StatusConflict, message: busy.Message}
+	case errors.Is(err, k8sresourcessvc.ErrAteNotInstalled):
+		return ateSessionFailure{status: http.StatusNotImplemented, message: ateNotInstalledMessage}
+	}
+	h.logger.Error("Session call failed", "error", err)
+	return ateSessionFailure{status: http.StatusInternalServerError}
+}
+
+func toGenAteSession(s models.AteSession) gen.AteSession {
+	out := gen.AteSession{
+		Id:           s.ID,
+		State:        s.State,
+		Revision:     s.Revision,
+		CreatedAt:    s.CreatedAt,
+		LastActivity: s.LastActivity,
+	}
+	if s.ActorState != "" {
+		out.ActorState = &s.ActorState
+	}
+	if s.Message != "" {
+		out.Message = &s.Message
+	}
+	return out
+}
+
+// ListReleaseBindingAteSessions lists the sessions of a component that runs on Agent Substrate.
+func (h *Handler) ListReleaseBindingAteSessions(
+	ctx context.Context,
+	request gen.ListReleaseBindingAteSessionsRequestObject,
+) (gen.ListReleaseBindingAteSessionsResponseObject, error) {
+	if !h.ateEnabled() {
+		return gen.ListReleaseBindingAteSessions501JSONResponse{NotImplementedJSONResponse: notImplemented(ateDisabledMessage)}, nil
+	}
+	limit := 0
+	if request.Params.Limit != nil {
+		limit = *request.Params.Limit
+		if limit < 1 || limit > ateMaxSessionPage {
+			return gen.ListReleaseBindingAteSessions400JSONResponse{
+				BadRequestJSONResponse: badRequest("The limit must be between 1 and 100")}, nil
+		}
+	}
+	cursor := ""
+	if request.Params.Cursor != nil {
+		cursor = *request.Params.Cursor
+	}
+	list, err := h.services.K8sResourcesService.ListAteSessions(ctx, request.NamespaceName, request.ReleaseBindingName, limit, cursor)
+	if err != nil {
+		f := h.ateSessionFailure(err)
+		switch f.status {
+		case http.StatusForbidden:
+			return gen.ListReleaseBindingAteSessions403JSONResponse{ForbiddenJSONResponse: forbidden()}, nil
+		case http.StatusBadRequest:
+			return gen.ListReleaseBindingAteSessions400JSONResponse{BadRequestJSONResponse: badRequest(f.message)}, nil
+		case http.StatusNotFound:
+			return gen.ListReleaseBindingAteSessions404JSONResponse{NotFoundJSONResponse: notFound(f.resource)}, nil
+		case http.StatusConflict:
+			return gen.ListReleaseBindingAteSessions409JSONResponse{ConflictJSONResponse: conflict(f.message)}, nil
+		case http.StatusNotImplemented:
+			return gen.ListReleaseBindingAteSessions501JSONResponse{NotImplementedJSONResponse: notImplemented(f.message)}, nil
+		}
+		return gen.ListReleaseBindingAteSessions500JSONResponse{InternalErrorJSONResponse: internalError()}, nil
+	}
+	out := gen.AteSessionList{Items: make([]gen.AteSession, 0, len(list.Items))}
+	for _, s := range list.Items {
+		out.Items = append(out.Items, toGenAteSession(s))
+	}
+	if list.NextCursor != "" {
+		out.Pagination.NextCursor = &list.NextCursor
+	}
+	return gen.ListReleaseBindingAteSessions200JSONResponse(out), nil
+}
+
+// GetReleaseBindingAteSession returns one session.
+func (h *Handler) GetReleaseBindingAteSession(
+	ctx context.Context,
+	request gen.GetReleaseBindingAteSessionRequestObject,
+) (gen.GetReleaseBindingAteSessionResponseObject, error) {
+	if !h.ateEnabled() {
+		return gen.GetReleaseBindingAteSession501JSONResponse{NotImplementedJSONResponse: notImplemented(ateDisabledMessage)}, nil
+	}
+	session, err := h.services.K8sResourcesService.GetAteSession(ctx, request.NamespaceName, request.ReleaseBindingName,
+		request.SessionId.String())
+	if err != nil {
+		f := h.ateSessionFailure(err)
+		switch f.status {
+		case http.StatusForbidden:
+			return gen.GetReleaseBindingAteSession403JSONResponse{ForbiddenJSONResponse: forbidden()}, nil
+		case http.StatusBadRequest:
+			return gen.GetReleaseBindingAteSession400JSONResponse{BadRequestJSONResponse: badRequest(f.message)}, nil
+		case http.StatusNotFound:
+			return gen.GetReleaseBindingAteSession404JSONResponse{NotFoundJSONResponse: notFound(f.resource)}, nil
+		case http.StatusConflict:
+			return gen.GetReleaseBindingAteSession409JSONResponse{ConflictJSONResponse: conflict(f.message)}, nil
+		case http.StatusNotImplemented:
+			return gen.GetReleaseBindingAteSession501JSONResponse{NotImplementedJSONResponse: notImplemented(f.message)}, nil
+		}
+		return gen.GetReleaseBindingAteSession500JSONResponse{InternalErrorJSONResponse: internalError()}, nil
+	}
+	return gen.GetReleaseBindingAteSession200JSONResponse(toGenAteSession(*session)), nil
+}
+
+// SuspendReleaseBindingAteSession saves a session's state and frees its sandbox.
+func (h *Handler) SuspendReleaseBindingAteSession(
+	ctx context.Context,
+	request gen.SuspendReleaseBindingAteSessionRequestObject,
+) (gen.SuspendReleaseBindingAteSessionResponseObject, error) {
+	if !h.ateEnabled() {
+		return gen.SuspendReleaseBindingAteSession501JSONResponse{NotImplementedJSONResponse: notImplemented(ateDisabledMessage)}, nil
+	}
+	session, err := h.services.K8sResourcesService.SuspendAteSession(ctx, request.NamespaceName, request.ReleaseBindingName,
+		request.SessionId.String())
+	if err != nil {
+		f := h.ateSessionFailure(err)
+		switch f.status {
+		case http.StatusForbidden:
+			return gen.SuspendReleaseBindingAteSession403JSONResponse{ForbiddenJSONResponse: forbidden()}, nil
+		case http.StatusBadRequest:
+			return gen.SuspendReleaseBindingAteSession400JSONResponse{BadRequestJSONResponse: badRequest(f.message)}, nil
+		case http.StatusNotFound:
+			return gen.SuspendReleaseBindingAteSession404JSONResponse{NotFoundJSONResponse: notFound(f.resource)}, nil
+		case http.StatusConflict:
+			return gen.SuspendReleaseBindingAteSession409JSONResponse{ConflictJSONResponse: conflict(f.message)}, nil
+		case http.StatusNotImplemented:
+			return gen.SuspendReleaseBindingAteSession501JSONResponse{NotImplementedJSONResponse: notImplemented(f.message)}, nil
+		}
+		return gen.SuspendReleaseBindingAteSession500JSONResponse{InternalErrorJSONResponse: internalError()}, nil
+	}
+	return gen.SuspendReleaseBindingAteSession200JSONResponse(toGenAteSession(*session)), nil
+}
+
+// WakeReleaseBindingAteSession restores a suspended session's sandbox.
+func (h *Handler) WakeReleaseBindingAteSession(
+	ctx context.Context,
+	request gen.WakeReleaseBindingAteSessionRequestObject,
+) (gen.WakeReleaseBindingAteSessionResponseObject, error) {
+	if !h.ateEnabled() {
+		return gen.WakeReleaseBindingAteSession501JSONResponse{NotImplementedJSONResponse: notImplemented(ateDisabledMessage)}, nil
+	}
+	session, err := h.services.K8sResourcesService.WakeAteSession(ctx, request.NamespaceName, request.ReleaseBindingName,
+		request.SessionId.String())
+	if err != nil {
+		f := h.ateSessionFailure(err)
+		switch f.status {
+		case http.StatusForbidden:
+			return gen.WakeReleaseBindingAteSession403JSONResponse{ForbiddenJSONResponse: forbidden()}, nil
+		case http.StatusBadRequest:
+			return gen.WakeReleaseBindingAteSession400JSONResponse{BadRequestJSONResponse: badRequest(f.message)}, nil
+		case http.StatusNotFound:
+			return gen.WakeReleaseBindingAteSession404JSONResponse{NotFoundJSONResponse: notFound(f.resource)}, nil
+		case http.StatusConflict:
+			return gen.WakeReleaseBindingAteSession409JSONResponse{ConflictJSONResponse: conflict(f.message)}, nil
+		case http.StatusNotImplemented:
+			return gen.WakeReleaseBindingAteSession501JSONResponse{NotImplementedJSONResponse: notImplemented(f.message)}, nil
+		}
+		return gen.WakeReleaseBindingAteSession500JSONResponse{InternalErrorJSONResponse: internalError()}, nil
+	}
+	return gen.WakeReleaseBindingAteSession200JSONResponse(toGenAteSession(*session)), nil
+}
+
+// DeleteReleaseBindingAteSession deletes a session and the state saved for it.
+func (h *Handler) DeleteReleaseBindingAteSession(
+	ctx context.Context,
+	request gen.DeleteReleaseBindingAteSessionRequestObject,
+) (gen.DeleteReleaseBindingAteSessionResponseObject, error) {
+	if !h.ateEnabled() {
+		return gen.DeleteReleaseBindingAteSession501JSONResponse{NotImplementedJSONResponse: notImplemented(ateDisabledMessage)}, nil
+	}
+	err := h.services.K8sResourcesService.DeleteAteSession(ctx, request.NamespaceName, request.ReleaseBindingName,
+		request.SessionId.String())
+	if err != nil {
+		f := h.ateSessionFailure(err)
+		switch f.status {
+		case http.StatusForbidden:
+			return gen.DeleteReleaseBindingAteSession403JSONResponse{ForbiddenJSONResponse: forbidden()}, nil
+		case http.StatusBadRequest:
+			return gen.DeleteReleaseBindingAteSession400JSONResponse{BadRequestJSONResponse: badRequest(f.message)}, nil
+		case http.StatusNotFound:
+			return gen.DeleteReleaseBindingAteSession404JSONResponse{NotFoundJSONResponse: notFound(f.resource)}, nil
+		case http.StatusConflict:
+			return gen.DeleteReleaseBindingAteSession409JSONResponse{ConflictJSONResponse: conflict(f.message)}, nil
+		case http.StatusNotImplemented:
+			return gen.DeleteReleaseBindingAteSession501JSONResponse{NotImplementedJSONResponse: notImplemented(f.message)}, nil
+		}
+		return gen.DeleteReleaseBindingAteSession500JSONResponse{InternalErrorJSONResponse: internalError()}, nil
+	}
+	return gen.DeleteReleaseBindingAteSession204Response{}, nil
+}

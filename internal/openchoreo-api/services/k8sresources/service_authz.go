@@ -93,6 +93,55 @@ func (s *k8sResourcesServiceWithAuthz) TriggerCronJob(ctx context.Context, names
 	return s.internal.TriggerCronJob(ctx, namespaceName, releaseBindingName, overrides)
 }
 
+// authorizeAteSessions checks the release binding's view action, then action on its component.
+func (s *k8sResourcesServiceWithAuthz) authorizeAteSessions(ctx context.Context, namespaceName, releaseBindingName, action string) error {
+	rb, err := s.authorizeReleaseBinding(ctx, namespaceName, releaseBindingName, authz.ActionViewReleaseBinding)
+	if err != nil {
+		return err
+	}
+	return s.checkOwnerComponentAuthz(ctx, namespaceName, rb, action)
+}
+
+func (s *k8sResourcesServiceWithAuthz) ListAteSessions(ctx context.Context, namespaceName, releaseBindingName string, limit int, cursor string) (*models.AteSessionList, error) {
+	if err := s.authorizeAteSessions(ctx, namespaceName, releaseBindingName, authz.ActionViewAteSession); err != nil {
+		return nil, err
+	}
+	resp, err := s.internal.ListAteSessions(ctx, namespaceName, releaseBindingName, limit, cursor)
+	if err != nil {
+		return nil, err
+	}
+	audit.SetReturned(ctx, audit.Returned{Count: len(resp.Items)})
+	return resp, nil
+}
+
+func (s *k8sResourcesServiceWithAuthz) GetAteSession(ctx context.Context, namespaceName, releaseBindingName, sessionID string) (*models.AteSession, error) {
+	if err := s.authorizeAteSessions(ctx, namespaceName, releaseBindingName, authz.ActionViewAteSession); err != nil {
+		return nil, err
+	}
+	return s.internal.GetAteSession(ctx, namespaceName, releaseBindingName, sessionID)
+}
+
+func (s *k8sResourcesServiceWithAuthz) SuspendAteSession(ctx context.Context, namespaceName, releaseBindingName, sessionID string) (*models.AteSession, error) {
+	if err := s.authorizeAteSessions(ctx, namespaceName, releaseBindingName, authz.ActionUpdateAteSession); err != nil {
+		return nil, err
+	}
+	return s.internal.SuspendAteSession(ctx, namespaceName, releaseBindingName, sessionID)
+}
+
+func (s *k8sResourcesServiceWithAuthz) WakeAteSession(ctx context.Context, namespaceName, releaseBindingName, sessionID string) (*models.AteSession, error) {
+	if err := s.authorizeAteSessions(ctx, namespaceName, releaseBindingName, authz.ActionUpdateAteSession); err != nil {
+		return nil, err
+	}
+	return s.internal.WakeAteSession(ctx, namespaceName, releaseBindingName, sessionID)
+}
+
+func (s *k8sResourcesServiceWithAuthz) DeleteAteSession(ctx context.Context, namespaceName, releaseBindingName, sessionID string) error {
+	if err := s.authorizeAteSessions(ctx, namespaceName, releaseBindingName, authz.ActionDeleteAteSession); err != nil {
+		return err
+	}
+	return s.internal.DeleteAteSession(ctx, namespaceName, releaseBindingName, sessionID)
+}
+
 // checkReleaseBindingAuthz fetches the release binding and checks view authorization.
 func (s *k8sResourcesServiceWithAuthz) checkReleaseBindingAuthz(ctx context.Context, namespaceName, releaseBindingName string) error {
 	return s.checkReleaseBindingAuthzWithAction(ctx, namespaceName, releaseBindingName, authz.ActionViewReleaseBinding)

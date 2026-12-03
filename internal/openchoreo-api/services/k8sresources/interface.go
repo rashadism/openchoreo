@@ -29,4 +29,11 @@ type Service interface {
 	GetResourceEvents(ctx context.Context, namespaceName, releaseBindingName, group, version, kind, name string) (*models.ResourceEventsResponse, error)
 	GetResourceLogs(ctx context.Context, namespaceName, releaseBindingName, podName, container string, sinceSeconds *int64) (*models.ResourcePodLogsResponse, error)
 	TriggerCronJob(ctx context.Context, namespaceName, releaseBindingName string, overrides *models.CronJobTriggerRequest) (*models.CronJobTriggerResponse, error)
+
+	// The sessions of a component that runs on Agent Substrate.
+	ListAteSessions(ctx context.Context, namespaceName, releaseBindingName string, limit int, cursor string) (*models.AteSessionList, error)
+	GetAteSession(ctx context.Context, namespaceName, releaseBindingName, sessionID string) (*models.AteSession, error)
+	SuspendAteSession(ctx context.Context, namespaceName, releaseBindingName, sessionID string) (*models.AteSession, error)
+	WakeAteSession(ctx context.Context, namespaceName, releaseBindingName, sessionID string) (*models.AteSession, error)
+	DeleteAteSession(ctx context.Context, namespaceName, releaseBindingName, sessionID string) error
 }

@@ -1,0 +1,19 @@
+# Roles for agent sessions. They are not in OpenChoreo's default roles.
+apiVersion: openchoreo.dev/v1alpha1
+kind: ClusterAuthzRole
+metadata:
+  name: agent-session-viewer
+spec:
+  actions:
+    - "atesession:view"
+---
+# update covers suspending and waking a session.
+apiVersion: openchoreo.dev/v1alpha1
+kind: ClusterAuthzRole
+metadata:
+  name: agent-session-operator
+spec:
+  actions:
+    - "atesession:view"
+    - "atesession:update"
+    - "atesession:delete"

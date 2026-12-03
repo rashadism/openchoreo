@@ -129,6 +129,13 @@ alone therefore lets a `null` or `[]` file through as zero rules.
         {{- end }}
         insecure: {{ .Values.openchoreoApi.clusterGateway.tls.insecure }}
 
+    {{- with .Values.openchoreoApi.config.agentSubstrate }}
+    {{- if .enabled }}
+    agent_substrate:
+      enabled: true
+    {{- end }}
+    {{- end }}
+
     {{- with .Values.openchoreoApi.config.remoteConnect }}
     {{- if .enabled }}
     remote_connect:

@@ -41,6 +41,9 @@ type TLSConfig struct {
 	ClientKeyFile  string
 }
 
+// DefaultProxyTimeout is the cluster gateway's own wait on a tunnel response.
+const DefaultProxyTimeout = 30 * time.Second
+
 type Client struct {
 	baseURL    string
 	httpClient *http.Client
@@ -50,7 +53,9 @@ type Client struct {
 	// for a match batch and the shared client's default would abort first.
 	// Its Timeout is a field so a test can shrink it.
 	resourceTreeClient *http.Client
-	maxPodLogBytes     int64
+	// proxyClient waits as long as the cluster gateway does. Callers set a shorter deadline of their own.
+	proxyClient    *http.Client
+	maxPodLogBytes int64
 }
 
 type PlaneNotification struct {
@@ -216,6 +221,10 @@ func NewClientWithConfig(config *Config) (*Client, error) {
 		},
 		resourceTreeClient: &http.Client{
 			Timeout:   DefaultResourceTreeTimeout,
+			Transport: transport,
+		},
+		proxyClient: &http.Client{
+			Timeout:   DefaultProxyTimeout,
 			Transport: transport,
 		},
 		maxPodLogBytes: maxPodLogBytes,
@@ -472,6 +481,30 @@ func (c *Client) ProxyK8sRequest(ctx context.Context, planeType, planeID, crName
 		}
 	}
 
+	return resp, nil
+}
+
+// ProxyRequest sends a request to a named backend of a plane's cluster agent through the gateway.
+func (c *Client) ProxyRequest(ctx context.Context, method, planeType, planeID, crNamespace, crName, target, path,
+	rawQuery string) (*http.Response, error) {
+	proxyURL := fmt.Sprintf("%s/api/proxy/%s/%s/%s/%s/%s/%s", c.baseURL, planeType, planeID, crNamespace, crName,
+		target, strings.TrimPrefix(path, "/"))
+	if rawQuery != "" {
+		proxyURL = proxyURL + "?" + rawQuery
+	}
+	req, err := http.NewRequestWithContext(ctx, method, proxyURL, nil)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create request: %w", err)
+	}
+	req.Header.Set("Accept", "application/json")
+
+	resp, err := c.proxyClient.Do(req)
+	if err != nil {
+		return nil, &TransientError{
+			Message: "failed to proxy request to " + target,
+			Err:     err,
+		}
+	}
 	return resp, nil
 }
 

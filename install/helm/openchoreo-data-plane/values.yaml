@@ -393,6 +393,27 @@ clusterAgent:
   name: cluster-agent-dataplane
 
   # @schema
+  # type: object
+  # description: Route to ateor-gateway, for a data plane that has the agent-substrate-or chart installed. The control plane manages the sessions of agents through it.
+  # additionalProperties: false
+  # @schema
+  agentSubstrate:
+    # @schema
+    # type: string
+    # description: URL of ateor-gateway's management endpoints, for example http://ateor-gateway-admin.openchoreo-agent-substrate.svc.cluster.local. Empty means no route.
+    # default: ""
+    # pattern: ^(https?://[^/?#@\s]+/?)?$
+    # @schema
+    gatewayURL: ""
+    # @schema
+    # type: string
+    # description: Audience of the ServiceAccount token the cluster agent presents to ateor-gateway. Must match the gateway's.
+    # default: ateor-gateway
+    # minLength: 1
+    # @schema
+    tokenAudience: ateor-gateway
+
+  # @schema
   # type: integer
   # description: Number of cluster agent replicas (typically 1 per data plane)
   # default: 1

@@ -34,6 +34,8 @@ type Config struct {
 	Audit AuditConfig `koanf:"audit"`
 	// RemoteConnect defines the `occ remote` resolve endpoint settings.
 	RemoteConnect RemoteConnectConfig `koanf:"remote_connect"`
+	// AgentSubstrate defines the settings for components that run on Agent Substrate.
+	AgentSubstrate AgentSubstrateConfig `koanf:"agent_substrate"`
 
 	// ResourceTree defines how the release resource tree walks from a root
 	// workload resource down to its children.
@@ -52,6 +54,7 @@ func Defaults() Config {
 		ClusterGateway:   ClusterGatewayDefaults(),
 		Audit:            AuditDefaults(),
 		RemoteConnect:    RemoteConnectDefaults(),
+		AgentSubstrate:   AgentSubstrateDefaults(),
 		ResourceTree:     ResourceTreeDefaults(),
 	}
 }
