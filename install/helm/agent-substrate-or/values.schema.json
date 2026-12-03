@@ -6,17 +6,37 @@
       "additionalProperties": false,
       "description": "The data plane's cluster agent, which applies AteTemplates and worker pools",
       "properties": {
+        "podLabels": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Labels of the cluster agent's pods, used to admit only them to the management endpoints",
+          "properties": {
+            "app": {
+              "default": "cluster-agent",
+              "title": "app",
+              "type": "string"
+            }
+          },
+          "required": [
+            "app"
+          ],
+          "title": "podLabels",
+          "type": "object"
+        },
         "serviceAccount": {
           "additionalProperties": false,
           "description": "ServiceAccount the cluster agent runs as",
           "properties": {
             "name": {
               "default": "cluster-agent-dataplane",
+              "minLength": 1,
               "title": "name",
               "type": "string"
             },
             "namespace": {
               "default": "openchoreo-data-plane",
+              "minLength": 1,
               "title": "namespace",
               "type": "string"
             }
@@ -258,6 +278,28 @@
       "description": "The cluster's DNS domain",
       "title": "kubernetesClusterDomain",
       "type": "string"
+    },
+    "management": {
+      "additionalProperties": false,
+      "description": "The endpoints OpenChoreo's API manages sessions through. Only the data plane's cluster agent is admitted, by a ServiceAccount token issued for the audience.",
+      "properties": {
+        "enabled": {
+          "default": true,
+          "description": "Serve the management endpoints",
+          "title": "enabled",
+          "type": "boolean"
+        },
+        "tokenAudience": {
+          "default": "ateor-gateway",
+          "description": "Audience the cluster agent's token must be issued for. Must match clusterAgent.agentSubstrate.tokenAudience in the data plane chart.",
+          "minLength": 1,
+          "title": "tokenAudience",
+          "type": "string"
+        }
+      },
+      "required": [],
+      "title": "management",
+      "type": "object"
     },
     "networkPolicy": {
       "additionalProperties": false,

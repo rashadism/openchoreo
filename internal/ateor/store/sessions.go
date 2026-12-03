@@ -118,8 +118,34 @@ func (s *Store) Sessions(ctx context.Context, agentUID string) ([]*Session, erro
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (*Session, error) { return scanSession(row) })
 }
 
-// Claim takes a session for one operation and reports whether it got it. A
-// claim lapses by itself, so a replica that dies does not hold a session forever.
+func (s *Store) SessionsPage(ctx context.Context, agentUID string, limit int, after string) ([]*Session, error) {
+	query := "SELECT " + sessionColumns + ` FROM ateor_sessions WHERE agent_uid = $1 AND state <> 'Deleted'`
+	args := []any{agentUID, limit}
+	if after != "" {
+		if !ValidSessionID(after) {
+			return nil, ErrNotFound
+		}
+		// A cursor from another agent would say whether that agent's session exists.
+		var known bool
+		if err := s.pool.QueryRow(ctx,
+			"SELECT EXISTS (SELECT 1 FROM ateor_sessions WHERE id = $1 AND agent_uid = $2)",
+			after, agentUID).Scan(&known); err != nil {
+			return nil, err
+		}
+		if !known {
+			return nil, ErrNotFound
+		}
+		query += ` AND (created_at, id) < (SELECT created_at, id FROM ateor_sessions WHERE id = $3 AND agent_uid = $1)`
+		args = append(args, after)
+	}
+	rows, err := s.pool.Query(ctx, query+" ORDER BY created_at DESC, id DESC LIMIT $2", args...)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (*Session, error) { return scanSession(row) })
+}
+
+// Claim lapses by itself, so a replica that dies does not hold a session forever.
 func (s *Store) Claim(ctx context.Context, id, owner string, claim time.Duration) (bool, error) {
 	tag, err := s.pool.Exec(ctx,
 		`UPDATE ateor_sessions SET claim_owner = $2, claim_expires = now() + $3::interval
@@ -175,16 +201,19 @@ func (s *Store) Touch(ctx context.Context, id string) (bool, error) {
 	return tag.RowsAffected() == 1, err
 }
 
-// Refresh records recent calls on sessions, which keeps them from looking idle.
-// A call wakes the session's actor, so they are marked awake as well.
-func (s *Store) Refresh(ctx context.Context, ids []string) error {
+// Refresh returns the sessions it recorded. The rest must ask the database on their next call.
+func (s *Store) Refresh(ctx context.Context, ids []string) ([]string, error) {
 	if len(ids) == 0 {
-		return nil
+		return nil, nil
 	}
-	_, err := s.pool.Exec(ctx,
+	rows, err := s.pool.Query(ctx,
 		`UPDATE ateor_sessions SET last_activity = now(), awake = true
-		 WHERE id = ANY($1::uuid[]) AND state = 'Ready'`, ids)
-	return err
+		 WHERE id = ANY($1::uuid[]) AND state = 'Ready' AND (claim_expires IS NULL OR claim_expires <= now())
+		 RETURNING id::text`, ids)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
 // Postpone keeps a session that cannot be suspended from holding up the others.

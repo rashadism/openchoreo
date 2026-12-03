@@ -41,6 +41,10 @@ spec:
         - --self-host={{ include "ateor.gateway.host" . }}
         - --cluster-domain={{ .Values.kubernetesClusterDomain }}
         - --replica-id=$(POD_NAME)
+        {{- if .Values.management.enabled }}
+        - {{ printf "--admin-audience=%s" .Values.management.tokenAudience | quote }}
+        - {{ printf "--admin-user=system:serviceaccount:%s:%s" .Values.clusterAgent.serviceAccount.namespace .Values.clusterAgent.serviceAccount.name | quote }}
+        {{- end }}
         env:
         - name: POD_NAME
           valueFrom:
@@ -52,6 +56,10 @@ spec:
           containerPort: 8080
         - name: health
           containerPort: 8081
+        {{- if .Values.management.enabled }}
+        - name: admin
+          containerPort: 8082
+        {{- end }}
         livenessProbe:
           httpGet:
             path: /healthz

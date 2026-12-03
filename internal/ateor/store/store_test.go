@@ -168,7 +168,9 @@ func TestClaimsAndIdle(t *testing.T) {
 	}
 
 	// Activity after the sleeper looked wins over the suspend.
-	require.NoError(t, s.Refresh(ctx, []string{id}))
+	recorded, err := s.Refresh(ctx, []string{id, uuid.NewString()})
+	require.NoError(t, err)
+	assert.Equal(t, []string{id}, recorded, "only sessions that are usable are recorded")
 	ok, err = s.ClaimIdle(ctx, id, "replica-2", time.Minute, mine.LastActivity)
 	require.NoError(t, err)
 	assert.False(t, ok)
@@ -180,6 +182,9 @@ func TestClaimsAndIdle(t *testing.T) {
 
 	ok, _ = s.Claim(ctx, id, "replica-3", time.Minute)
 	assert.False(t, ok, "one operation at a time")
+	recorded, err = s.Refresh(ctx, []string{id})
+	require.NoError(t, err)
+	assert.Empty(t, recorded, "a session another operation holds is not recorded as active")
 	ok, _ = s.Touch(ctx, id)
 	assert.False(t, ok, "a call waits while the session is being suspended")
 
@@ -216,4 +221,54 @@ func sessionIDs(idle []*IdleSession) []string {
 		ids = append(ids, i.ID)
 	}
 	return ids
+}
+
+func TestSessionsPageAndAgentByName(t *testing.T) {
+	s := open(t)
+	ctx := context.Background()
+	a := readyAgent(t, s, time.Minute)
+	other := readyAgent(t, s, time.Minute)
+
+	var ids []string
+	for i := range 5 {
+		session, _, err := s.CreateSession(ctx, a.UID, "component:web", "req-"+strings.Repeat("x", i+1), "op", time.Minute)
+		require.NoError(t, err)
+		ids = append(ids, session.ID)
+		time.Sleep(5 * time.Millisecond)
+	}
+	foreign, _, err := s.CreateSession(ctx, other.UID, "component:web", "req-1", "op", time.Minute)
+	require.NoError(t, err)
+
+	first, err := s.SessionsPage(ctx, a.UID, 2, "")
+	require.NoError(t, err)
+	require.Len(t, first, 2)
+	assert.Equal(t, []string{ids[4], ids[3]}, []string{first[0].ID, first[1].ID}, "newest first")
+	second, err := s.SessionsPage(ctx, a.UID, 10, first[1].ID)
+	require.NoError(t, err)
+	require.Len(t, second, 3)
+	assert.Equal(t, ids[2], second[0].ID, "the next page starts after the cursor")
+	assert.Equal(t, ids[0], second[2].ID)
+
+	_, err = s.SessionsPage(ctx, a.UID, 10, foreign.ID)
+	assert.ErrorIs(t, err, ErrNotFound, "another agent's session is not a cursor")
+	_, err = s.SessionsPage(ctx, a.UID, 10, uuid.NewString())
+	assert.ErrorIs(t, err, ErrNotFound)
+	_, err = s.SessionsPage(ctx, a.UID, 10, "not-a-uuid")
+	assert.ErrorIs(t, err, ErrNotFound)
+
+	require.NoError(t, s.SetState(ctx, ids[4], SessionDeleted, "gone"))
+	page, err := s.SessionsPage(ctx, a.UID, 10, "")
+	require.NoError(t, err)
+	assert.Len(t, page, 4, "deleted sessions are not listed")
+
+	got, err := s.AgentByName(ctx, a.Namespace, a.Name)
+	require.NoError(t, err)
+	assert.Equal(t, a.UID, got.UID)
+	_, err = s.AgentByName(ctx, a.Namespace, "nothing")
+	assert.ErrorIs(t, err, ErrNotFound)
+	twin := Agent{UID: uuid.NewString(), Namespace: a.Namespace, Name: a.Name, Atespace: a.Atespace}
+	require.NoError(t, s.UpsertAgent(ctx, twin))
+	t.Cleanup(func() { _ = s.DeleteAgent(context.Background(), twin.UID) })
+	_, err = s.AgentByName(ctx, a.Namespace, a.Name)
+	assert.ErrorIs(t, err, ErrNotFound, "a name two agents hold leads to neither")
 }

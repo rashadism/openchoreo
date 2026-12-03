@@ -161,6 +161,26 @@ networkPolicy:
 
 # @schema
 # type: object
+# description: The endpoints OpenChoreo's API manages sessions through. Only the data plane's cluster agent is admitted, by a ServiceAccount token issued for the audience.
+# additionalProperties: false
+# @schema
+management:
+  # @schema
+  # type: boolean
+  # description: Serve the management endpoints
+  # default: true
+  # @schema
+  enabled: true
+  # @schema
+  # type: string
+  # description: Audience the cluster agent's token must be issued for. Must match clusterAgent.agentSubstrate.tokenAudience in the data plane chart.
+  # default: ateor-gateway
+  # minLength: 1
+  # @schema
+  tokenAudience: ateor-gateway
+
+# @schema
+# type: object
 # description: The data plane's cluster agent, which applies AteTemplates and worker pools
 # additionalProperties: false
 # @schema
@@ -174,13 +194,23 @@ clusterAgent:
     # @schema
     # type: string
     # default: cluster-agent-dataplane
+    # minLength: 1
     # @schema
     name: cluster-agent-dataplane
     # @schema
     # type: string
     # default: openchoreo-data-plane
+    # minLength: 1
     # @schema
     namespace: openchoreo-data-plane
+  # @schema
+  # type: object
+  # description: Labels of the cluster agent's pods, used to admit only them to the management endpoints
+  # additionalProperties:
+  #   type: string
+  # @schema
+  podLabels:
+    app: cluster-agent
 
 # @schema
 # type: object

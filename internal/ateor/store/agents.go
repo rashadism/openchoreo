@@ -151,7 +151,23 @@ func (s *Store) AgentByHost(ctx context.Context, host string) (*Agent, error) {
 	return agents[0], nil
 }
 
-// Agent returns an agent by the UID of its AteTemplate.
+// AgentByName matches none when two rows share the name, which only a broken cleanup leaves.
+func (s *Store) AgentByName(ctx context.Context, namespace, name string) (*Agent, error) {
+	rows, err := s.pool.Query(ctx,
+		"SELECT "+agentColumns+" FROM ateor_agents WHERE namespace = $1 AND name = $2 LIMIT 2", namespace, name)
+	if err != nil {
+		return nil, err
+	}
+	agents, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (*Agent, error) { return scanAgent(row) })
+	if err != nil {
+		return nil, err
+	}
+	if len(agents) != 1 {
+		return nil, ErrNotFound
+	}
+	return agents[0], nil
+}
+
 func (s *Store) Agent(ctx context.Context, uid string) (*Agent, error) {
 	return scanAgent(s.pool.QueryRow(ctx, "SELECT "+agentColumns+" FROM ateor_agents WHERE uid = $1", uid))
 }

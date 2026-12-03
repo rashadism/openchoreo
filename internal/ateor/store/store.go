@@ -87,6 +87,8 @@ CREATE TABLE IF NOT EXISTS ateor_sessions (
 );
 CREATE INDEX IF NOT EXISTS ateor_sessions_awake ON ateor_sessions (last_activity) WHERE awake AND state = 'Ready';
 CREATE INDEX IF NOT EXISTS ateor_sessions_agent ON ateor_sessions (agent_uid);
+CREATE INDEX IF NOT EXISTS ateor_sessions_listing ON ateor_sessions (agent_uid, created_at DESC, id DESC)
+	WHERE state <> 'Deleted';
 `
 
 type Store struct {

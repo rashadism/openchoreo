@@ -59,14 +59,14 @@ func (g *Gateway) flushActivity(ctx context.Context) {
 			}
 			at := time.Now()
 			flushCtx, cancel := context.WithTimeout(ctx, flushTimeout)
-			err := g.store.Refresh(flushCtx, ids)
+			recorded, err := g.store.Refresh(flushCtx, ids)
 			cancel()
 			if err != nil {
 				// The entries go stale, so the next requests ask the database.
 				g.log.Error("Session activity could not be recorded", "error", err)
 				continue
 			}
-			g.activity.flushed(ids, at)
+			g.activity.flushed(ids, recorded, at)
 		}
 	}
 }
