@@ -18,6 +18,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	openchoreov1alpha1 "github.com/openchoreo/openchoreo/api/v1alpha1"
+	apigen "github.com/openchoreo/openchoreo/internal/ateor/api/gen"
 	"github.com/openchoreo/openchoreo/internal/controller/projectreleasebinding"
 	"github.com/openchoreo/openchoreo/internal/openchoreo-api/models"
 )
@@ -51,7 +52,7 @@ func (t *ateTarget) query(values url.Values) string {
 }
 
 func (t *ateTarget) path(elem ...string) string {
-	parts := append([]string{"v1", "namespaces", t.namespace, "atetemplates", t.name, "sessions"}, elem...)
+	parts := append([]string{"v1alpha1", "namespaces", t.namespace, "atetemplates", t.name, "sessions"}, elem...)
 	for i := range parts {
 		parts[i] = url.PathEscape(parts[i])
 	}
@@ -78,7 +79,7 @@ func (s *k8sResourcesService) ListAteSessions(ctx context.Context, namespaceName
 	}
 	out := &models.AteSessionList{Items: make([]models.AteSession, 0, len(list.Items)), NextCursor: list.NextCursor}
 	for i := range list.Items {
-		out.Items = append(out.Items, list.Items[i].model())
+		out.Items = append(out.Items, ateSessionModel(&list.Items[i]))
 	}
 	return out, nil
 }
@@ -117,12 +118,12 @@ func (s *k8sResourcesService) ateSessionCall(ctx context.Context, namespaceName,
 	if err != nil {
 		return nil, err
 	}
-	var session gatewaySession
+	var session apigen.Session
 	path := target.path(append([]string{sessionID}, action...)...)
 	if err := s.callAteGateway(ctx, target, method, path, target.query(nil), &session); err != nil {
 		return nil, err
 	}
-	out := session.model()
+	out := ateSessionModel(&session)
 	return &out, nil
 }
 
@@ -210,36 +211,23 @@ func (s *k8sResourcesService) bindingNamespace(ctx context.Context, namespaceNam
 	return namespace, nil
 }
 
-type gatewaySession struct {
-	ID           string    `json:"id"`
-	State        string    `json:"state"`
-	Revision     string    `json:"revision"`
-	Actor        string    `json:"actor"`
-	Message      string    `json:"message"`
-	CreatedAt    time.Time `json:"createdAt"`
-	LastActivity time.Time `json:"lastActivity"`
-}
-
-func (g *gatewaySession) model() models.AteSession {
-	return models.AteSession{ID: g.ID, State: g.State, ActorState: g.Actor, Revision: g.Revision,
-		Message: g.Message, CreatedAt: g.CreatedAt, LastActivity: g.LastActivity}
+func ateSessionModel(g *apigen.Session) models.AteSession {
+	out := models.AteSession{ID: g.Id.String(), State: string(g.State), Revision: g.Revision,
+		CreatedAt: g.CreatedAt, LastActivity: g.LastActivity}
+	if g.Actor != nil {
+		out.ActorState = *g.Actor
+	}
+	if g.Message != nil {
+		out.Message = *g.Message
+	}
+	return out
 }
 
 type gatewaySessionList struct {
-	Items      []gatewaySession `json:"items"`
+	Items      []apigen.Session `json:"items"`
 	NextCursor string           `json:"nextCursor"`
 }
 
-type gatewayError struct {
-	Error struct {
-		Code    string `json:"code"`
-		Message string `json:"message"`
-	} `json:"error"`
-}
-
-// callAteGateway calls ateor-gateway in the target's data plane through the
-// cluster gateway and the plane's cluster agent, and decodes a successful
-// answer into out when out is set.
 func (s *k8sResourcesService) callAteGateway(ctx context.Context, target *ateTarget, method, path, rawQuery string, out any) error {
 	pi := target.plane
 	ctx, cancel := context.WithTimeout(ctx, ateCallTimeout)
@@ -268,16 +256,16 @@ func (s *k8sResourcesService) callAteGateway(ctx context.Context, target *ateTar
 		return nil
 	}
 
-	var failure gatewayError
+	var failure apigen.Error
 	_ = json.Unmarshal(body, &failure)
 	switch failure.Error.Code {
-	case "SESSION_NOT_FOUND":
+	case apigen.ErrorCodeSessionNotFound:
 		return ErrAteSessionNotFound
-	case "AGENT_NOT_FOUND":
+	case apigen.ErrorCodeAgentNotFound:
 		return ErrAteTemplateNotFound
-	case "SESSION_BUSY", "SESSION_NOT_READY":
+	case apigen.ErrorCodeSessionBusy, apigen.ErrorCodeSessionNotReady:
 		return &AteSessionConflictError{Message: failure.Error.Message}
-	case "INVALID_REQUEST":
+	case apigen.ErrorCodeInvalidRequest:
 		return ErrAteInvalidQuery
 	}
 	switch resp.StatusCode {

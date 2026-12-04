@@ -25,7 +25,7 @@ import (
 const (
 	agentUser = "system:serviceaccount:openchoreo-data-plane:cluster-agent-dataplane"
 	agentPeer = "10.0.0.7" // cluster-agent-1 in the harness
-	adminBase = "/v1/namespaces/" + projectNS + "/atetemplates/notes/sessions"
+	adminBase = "/v1alpha1/namespaces/" + projectNS + "/atetemplates/notes/sessions"
 	notesQ    = "?component=component-notes"
 )
 
@@ -154,8 +154,8 @@ func TestAdminSessions(t *testing.T) {
 	var list sessionList
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &list))
 	require.Len(t, list.Items, 1)
-	assert.Equal(t, id, list.Items[0].ID)
-	assert.Equal(t, "Suspended", list.Items[0].Actor)
+	assert.Equal(t, id, list.Items[0].Id.String())
+	assert.Equal(t, "Suspended", *list.Items[0].Actor)
 	assert.Equal(t, "r-1", list.Items[0].Revision)
 
 	one := adminBase + "/" + id
@@ -171,10 +171,10 @@ func TestAdminSessions(t *testing.T) {
 			admin(handler, http.MethodDelete, one+"?component=component-vault", "agent-token").Code)
 	})
 
-	other := "/v1/namespaces/" + otherNS + "/atetemplates/vault/sessions/" + id + "?component=component-vault"
+	other := "/v1alpha1/namespaces/" + otherNS + "/atetemplates/vault/sessions/" + id + "?component=component-vault"
 	assert.Equal(t, http.StatusNotFound, admin(handler, http.MethodGet, other, "agent-token").Code,
 		"a session is reached only through its own agent")
-	missing := "/v1/namespaces/" + projectNS + "/atetemplates/nothing/sessions" + notesQ
+	missing := "/v1alpha1/namespaces/" + projectNS + "/atetemplates/nothing/sessions" + notesQ
 	assert.Equal(t, http.StatusNotFound, admin(handler, http.MethodGet, missing, "agent-token").Code)
 	assert.Equal(t, http.StatusBadRequest, admin(handler, http.MethodGet, adminBase+notesQ+"&limit=0", "agent-token").Code)
 
@@ -184,7 +184,7 @@ func TestAdminSessions(t *testing.T) {
 		var list sessionList
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &list))
 		require.Len(t, list.Items, 1)
-		assert.Equal(t, actorMissing, list.Items[0].Actor)
+		assert.Equal(t, actorMissing, *list.Items[0].Actor)
 	})
 
 	assert.Equal(t, http.StatusNoContent, admin(handler, http.MethodDelete, one+notesQ, "agent-token").Code)

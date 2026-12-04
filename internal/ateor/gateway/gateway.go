@@ -19,6 +19,7 @@ import (
 
 	ateapi "go.ate.dev/substrate/api/ateapi/v1"
 
+	apigen "github.com/openchoreo/openchoreo/internal/ateor/api/gen"
 	"github.com/openchoreo/openchoreo/internal/ateor/store"
 	"github.com/openchoreo/openchoreo/internal/labels"
 )
@@ -30,7 +31,7 @@ const (
 	targetHeader = "Ate-Target-Actor"
 
 	// apiPrefix is the part of an agent's address the gateway answers itself.
-	apiPrefix = "/_ate/v1/"
+	apiPrefix = "/_ate/v1alpha1/"
 )
 
 type Config struct {
@@ -151,25 +152,24 @@ func (c *caller) String() string {
 
 type apiError struct {
 	status  int
-	code    string
+	code    apigen.ErrorCode
 	message string
 }
 
 func (e *apiError) Error() string { return e.message }
 
 var (
-	errNotReady = &apiError{http.StatusServiceUnavailable, "UNAVAILABLE", "The gateway is not ready."}
-	// errNoAgent answers both an unknown host and an agent of another project,
-	// so a caller cannot probe for agents it may not call.
-	errNoAgent   = &apiError{http.StatusNotFound, "AGENT_NOT_FOUND", "No agent at this address for this caller."}
-	errNoCaller  = &apiError{http.StatusForbidden, "CALLER_UNKNOWN", "The caller could not be identified."}
-	errNoToken   = &apiError{http.StatusUnauthorized, "ACTOR_TOKEN_REQUIRED", "Send the " + ActorTokenHeader + " header on calls from an agent."}
-	errNoSession = &apiError{http.StatusNotFound, "SESSION_NOT_FOUND", "No such session for this agent."}
+	errNotReady = &apiError{http.StatusServiceUnavailable, apigen.ErrorCodeUnavailable, "The gateway is not ready."}
+	// errNoAgent also answers an agent of another project, so a caller cannot probe for agents.
+	errNoAgent   = &apiError{http.StatusNotFound, apigen.ErrorCodeAgentNotFound, "No agent at this address for this caller."}
+	errNoCaller  = &apiError{http.StatusForbidden, apigen.ErrorCodeCallerUnknown, "The caller could not be identified."}
+	errNoToken   = &apiError{http.StatusUnauthorized, apigen.ErrorCodeActorTokenRequired, "Send the " + ActorTokenHeader + " header on calls from an agent."}
+	errNoSession = &apiError{http.StatusNotFound, apigen.ErrorCodeSessionNotFound, "No such session for this agent."}
 )
 
 func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodConnect || r.Method == http.MethodTrace || r.URL.Path == "*" {
-		g.fail(w, r, &apiError{http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Method not allowed."})
+		g.fail(w, r, &apiError{http.StatusMethodNotAllowed, apigen.ErrorCodeMethodNotAllowed, "Method not allowed."})
 		return
 	}
 	from, selfCall, err := g.identify(r)
@@ -274,9 +274,11 @@ func (g *Gateway) fail(w http.ResponseWriter, r *http.Request, err error) {
 	var api *apiError
 	if !errors.As(err, &api) {
 		g.log.Error("Request failed", "error", err, "path", r.URL.Path)
-		api = &apiError{http.StatusInternalServerError, "INTERNAL", "The gateway could not handle the request."}
+		api = &apiError{http.StatusInternalServerError, apigen.ErrorCodeInternal, "The gateway could not handle the request."}
 	}
-	writeJSON(w, api.status, map[string]any{"error": map[string]string{"code": api.code, "message": api.message}})
+	var body apigen.Error
+	body.Error.Code, body.Error.Message = api.code, api.message
+	writeJSON(w, api.status, body)
 }
 
 func writeJSON(w http.ResponseWriter, status int, body any) {

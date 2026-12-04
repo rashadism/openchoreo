@@ -550,7 +550,7 @@ func TestRoute_TokenFileReplacesClientAuthorization(t *testing.T) {
 	router := newTestRouter(t, map[string]*Route{RouteAteGateway: route})
 	request := func() *messaging.HTTPTunnelResponse {
 		return router.Route(context.Background(), &messaging.HTTPTunnelRequest{
-			Target: RouteAteGateway, Method: http.MethodGet, Path: "/v1/x",
+			Target: RouteAteGateway, Method: http.MethodGet, Path: "/v1alpha1/x",
 			Headers: http.Header{"Authorization": []string{"Bearer client-supplied-token"}},
 		})
 	}
@@ -563,7 +563,7 @@ func TestRoute_TokenFileReplacesClientAuthorization(t *testing.T) {
 
 	// Without headers of its own, the request still gets the route's credential.
 	assert.Equal(t, http.StatusOK, router.Route(context.Background(), &messaging.HTTPTunnelRequest{
-		Target: RouteAteGateway, Method: http.MethodGet, Path: "/v1/x",
+		Target: RouteAteGateway, Method: http.MethodGet, Path: "/v1alpha1/x",
 	}).StatusCode)
 	assert.Equal(t, "Bearer second-token", seen[2])
 

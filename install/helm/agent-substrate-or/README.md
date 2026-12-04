@@ -116,7 +116,7 @@ A component that depends on an agent gets the agent's address the usual way, thr
 A session is started with an explicit call. `requestId` is chosen by the caller, and sending the same one again returns the same session:
 
 ```bash
-curl -X POST -d '{"requestId": "user-42"}' $AGENT_URL/_ate/v1/sessions
+curl -X POST -d '{"requestId": "user-42"}' $AGENT_URL/_ate/v1alpha1/sessions
 ```
 
 Every other call names its session in the `X-Session-Id` header and goes to the session's sandbox, which is woken if it was asleep:
@@ -127,15 +127,17 @@ curl -H "X-Session-Id: $SESSION" $AGENT_URL/anything
 
 | Call | Does |
 |---|---|
-| `POST /_ate/v1/sessions` | Starts a session |
-| `GET /_ate/v1/sessions/{id}` | Returns the session and whether it is running or suspended |
-| `POST /_ate/v1/sessions/{id}/suspend` | Suspends it now |
-| `POST /_ate/v1/sessions/{id}/wake` | Wakes it now |
-| `DELETE /_ate/v1/sessions/{id}` | Deletes it with its saved state |
+| `POST /_ate/v1alpha1/sessions` | Starts a session |
+| `GET /_ate/v1alpha1/sessions/{id}` | Returns the session and whether it is running or suspended |
+| `POST /_ate/v1alpha1/sessions/{id}/suspend` | Suspends it now |
+| `POST /_ate/v1alpha1/sessions/{id}/wake` | Wakes it now |
+| `DELETE /_ate/v1alpha1/sessions/{id}` | Deletes it with its saved state |
+
+The full contract is in [`openapi/ateor-gateway-api.yaml`](../../../openapi/ateor-gateway-api.yaml), with the request and response shapes and the error codes. Use it to generate a client in your language. The API is `v1alpha1` and may still change.
 
 ## Agents calling agents
 
-An agent that calls another agent adds the header `X-Actor-Token` with any value. Agent Substrate replaces the value with a token that identifies the calling session, and `ateor-gateway` refuses the call without it. An agent can suspend its own session with `POST http://ateor-gateway.openchoreo-agent-substrate.svc.cluster.local/_ate/v1/session/suspend` and the same header.
+An agent that calls another agent adds the header `X-Actor-Token` with any value. Agent Substrate replaces the value with a token that identifies the calling session, and `ateor-gateway` refuses the call without it. An agent can suspend its own session with `POST http://ateor-gateway.openchoreo-agent-substrate.svc.cluster.local/_ate/v1alpha1/session/suspend` and the same header.
 
 ## Logs
 

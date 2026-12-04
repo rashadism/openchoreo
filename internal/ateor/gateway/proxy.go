@@ -10,6 +10,7 @@ import (
 	"net/http/httputil"
 	"time"
 
+	apigen "github.com/openchoreo/openchoreo/internal/ateor/api/gen"
 	"github.com/openchoreo/openchoreo/internal/ateor/store"
 )
 
@@ -25,7 +26,7 @@ type targetKey struct{}
 func (g *Gateway) forward(w http.ResponseWriter, r *http.Request, agent *store.Agent) {
 	id := r.Header.Get(SessionHeader)
 	if id == "" {
-		g.fail(w, r, &apiError{http.StatusBadRequest, "SESSION_REQUIRED",
+		g.fail(w, r, &apiError{http.StatusBadRequest, apigen.ErrorCodeSessionRequired,
 			"Send the " + SessionHeader + " header. Create a session with POST " + apiPrefix + "sessions."})
 		return
 	}
@@ -108,7 +109,7 @@ func (g *Gateway) newProxy(transport http.RoundTripper) *httputil.ReverseProxy {
 				return
 			}
 			g.log.Warn("Call to an actor failed", "error", err)
-			g.fail(w, r, &apiError{http.StatusBadGateway, "UPSTREAM_ERROR", "The agent could not be reached."})
+			g.fail(w, r, &apiError{http.StatusBadGateway, apigen.ErrorCodeUpstreamError, "The agent could not be reached."})
 		},
 	}
 }

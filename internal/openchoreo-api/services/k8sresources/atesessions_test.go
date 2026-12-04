@@ -26,7 +26,7 @@ const (
 
 var (
 	ateNamespace   = dpkubernetes.DataPlaneNamespace(testNamespace, "proj-1", "dev")
-	ateSessionsURL = "/api/proxy/dataplane/default-id/" + testNamespace + "/default/ate/v1/namespaces/" + ateNamespace +
+	ateSessionsURL = "/api/proxy/dataplane/default-id/" + testNamespace + "/default/ate/v1alpha1/namespaces/" + ateNamespace +
 		"/atetemplates/agent-dev-1234/sessions"
 )
 
