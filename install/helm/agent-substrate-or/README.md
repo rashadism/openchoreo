@@ -166,7 +166,7 @@ Operators manage an agent's sessions through OpenChoreo's API, on the release bi
 
 Each also needs `releasebinding:view`. The actions can be limited to an environment in a role binding, like the other component actions. A binding that already limits a role with every action to some environments has to name `atesession:*` in its conditions too.
 
-A session that does not exist answers 404. A component with no agent running in the environment yet, a session that is busy, and a data plane that did not answer in time all answer 409 with the reason. After a timeout the change may still complete, so read the session again before repeating it.
+A session that does not exist answers 404. A component with no agent running in the environment yet and a session that is busy answer 409 with the reason. A data plane that is handling too many session calls answers 429 with `Retry-After`. One that did not answer in time answers 504, and the change may still complete, so read the session again before repeating it.
 
 ## Local setup
 

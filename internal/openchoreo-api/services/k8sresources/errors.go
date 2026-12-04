@@ -38,8 +38,6 @@ var (
 	ErrAteInvalidQuery = errors.New("invalid session query")
 	// ErrAteTimeout means no answer in time. A suspend, wake or delete may still complete.
 	ErrAteTimeout = errors.New("the data plane did not answer in time")
-	// ErrAteBusy means the data plane is handling too many session calls.
-	ErrAteBusy = errors.New("the data plane is busy")
 )
 
 // AteSessionConflictError means the session cannot take the operation right now.
@@ -48,3 +46,11 @@ type AteSessionConflictError struct {
 }
 
 func (e *AteSessionConflictError) Error() string { return e.Message }
+
+// AteBusyError means the data plane is handling too many session calls.
+type AteBusyError struct {
+	// RetryAfter is how many seconds the data plane asks the caller to wait.
+	RetryAfter int
+}
+
+func (e *AteBusyError) Error() string { return "the data plane is busy" }

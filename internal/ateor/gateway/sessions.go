@@ -256,6 +256,11 @@ func (g *Gateway) suspend(ctx context.Context, id, atespace string, idleSince *t
 	suspendCtx, cancel := context.WithTimeout(ctx, g.cfg.SuspendTimeout)
 	defer cancel()
 	actor, err := g.substrate.SuspendActor(suspendCtx, atespace, id)
+	if substrate.IsNotFound(err) {
+		gone := &store.Session{ID: id}
+		g.lost(ctx, gone)
+		return nil, notReady(gone)
+	}
 	if err != nil {
 		return nil, err
 	}

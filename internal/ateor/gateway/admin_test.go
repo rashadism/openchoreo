@@ -20,6 +20,8 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
+
+	apigen "github.com/openchoreo/openchoreo/internal/ateor/api/gen"
 )
 
 const (
@@ -178,13 +180,26 @@ func TestAdminSessions(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, admin(handler, http.MethodGet, missing, "agent-token").Code)
 	assert.Equal(t, http.StatusBadRequest, admin(handler, http.MethodGet, adminBase+notesQ+"&limit=0", "agent-token").Code)
 
-	t.Run("a session whose actor is gone is listed as missing", func(t *testing.T) {
+	t.Run("a session whose actor is gone is listed as lost", func(t *testing.T) {
 		delete(h.substrate.actors, projectNS+"-aaaa/"+id)
 		rec := admin(handler, http.MethodGet, adminBase+notesQ, "agent-token")
 		var list sessionList
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &list))
 		require.Len(t, list.Items, 1)
-		assert.Equal(t, actorMissing, *list.Items[0].Actor)
+		assert.Equal(t, apigen.SessionStateLost, list.Items[0].State)
+		assert.Nil(t, list.Items[0].Actor)
+	})
+
+	t.Run("suspending a session whose actor is gone marks it lost", func(t *testing.T) {
+		other := h.createSession(t, "user-2")
+		delete(h.substrate.actors, projectNS+"-aaaa/"+other)
+		path := adminBase + "/" + other
+		assert.Equal(t, http.StatusConflict, admin(handler, http.MethodPost, path+"/suspend"+notesQ, "agent-token").Code)
+		var session apigen.Session
+		rec := admin(handler, http.MethodGet, path+notesQ, "agent-token")
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &session))
+		assert.Equal(t, apigen.SessionStateLost, session.State)
+		assert.Equal(t, http.StatusNoContent, admin(handler, http.MethodDelete, path+notesQ, "agent-token").Code)
 	})
 
 	assert.Equal(t, http.StatusNoContent, admin(handler, http.MethodDelete, one+notesQ, "agent-token").Code)

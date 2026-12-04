@@ -43,8 +43,8 @@ const (
 	maxAdminChanges  = 8
 	adminListTimeout = 20 * time.Second
 
-	defaultSessionPage = 50
-	maxSessionPage     = 200
+	defaultSessionPage = 20
+	maxSessionPage     = 100
 	actorLookups       = 8
 
 	// podNameExtra is where a TokenReview names the pod a token is bound to.
@@ -289,9 +289,6 @@ func (g *Gateway) adminSession(next func(http.ResponseWriter, *http.Request, *st
 	})
 }
 
-// actorMissing is reported for a session whose actor Substrate no longer has.
-const actorMissing = "Missing"
-
 type sessionList struct {
 	Items []apigen.Session `json:"items"`
 	// NextCursor is set when there are more sessions.
@@ -340,7 +337,7 @@ func (g *Gateway) listSessions(w http.ResponseWriter, r *http.Request, agent *st
 				case err == nil:
 					states[i] = actorState(actor)
 				case substrate.IsNotFound(err):
-					states[i] = actorMissing
+					g.lost(lookups, sessions[i])
 				}
 			}
 		}()

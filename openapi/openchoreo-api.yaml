@@ -4745,10 +4745,14 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalError'
         '501':
           $ref: '#/components/responses/NotImplemented'
+        '504':
+          $ref: '#/components/responses/GatewayTimeout'
 
   /api/v1alpha1/namespaces/{namespaceName}/releasebindings/{releaseBindingName}/sessions/{sessionId}:
     get:
@@ -4776,10 +4780,14 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalError'
         '501':
           $ref: '#/components/responses/NotImplemented'
+        '504':
+          $ref: '#/components/responses/GatewayTimeout'
     delete:
       operationId: deleteReleaseBindingAteSession
       summary: Delete a session of an agent
@@ -4802,10 +4810,14 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalError'
         '501':
           $ref: '#/components/responses/NotImplemented'
+        '504':
+          $ref: '#/components/responses/GatewayTimeout'
 
   /api/v1alpha1/namespaces/{namespaceName}/releasebindings/{releaseBindingName}/sessions/{sessionId}/suspend:
     post:
@@ -4836,10 +4848,14 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalError'
         '501':
           $ref: '#/components/responses/NotImplemented'
+        '504':
+          $ref: '#/components/responses/GatewayTimeout'
 
   /api/v1alpha1/namespaces/{namespaceName}/releasebindings/{releaseBindingName}/sessions/{sessionId}/wake:
     post:
@@ -4868,10 +4884,14 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalError'
         '501':
           $ref: '#/components/responses/NotImplemented'
+        '504':
+          $ref: '#/components/responses/GatewayTimeout'
 
   # =============================================================================
   # ClusterResourceType Endpoints (Cluster-Scoped)
@@ -8003,6 +8023,31 @@ components:
             error: "Project 'my-project' already exists"
             code: CONFLICT
 
+    TooManyRequests:
+      description: Too many requests are in progress. Try again after the time in Retry-After.
+      headers:
+        Retry-After:
+          description: Seconds to wait before trying again
+          schema:
+            type: integer
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error: "The data plane is handling too many session calls"
+            code: TOO_MANY_REQUESTS
+
+    GatewayTimeout:
+      description: The data plane did not answer in time. A change that was asked for may still complete.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error: "The data plane did not answer in time"
+            code: GATEWAY_TIMEOUT
+
     UnprocessableContent:
       description: Request body is well-formed but failed validation
       content:
@@ -8080,6 +8125,8 @@ components:
             - INTERNAL_ERROR
             - NOT_IMPLEMENTED
             - UNKNOWN_GIT_PROVIDER
+            - TOO_MANY_REQUESTS
+            - GATEWAY_TIMEOUT
           example: NOT_FOUND
         details:
           type: array
