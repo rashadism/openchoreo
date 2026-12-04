@@ -264,9 +264,11 @@ const (
 	BADREQUEST           ErrorResponseCode = "BAD_REQUEST"
 	CONFLICT             ErrorResponseCode = "CONFLICT"
 	FORBIDDEN            ErrorResponseCode = "FORBIDDEN"
+	GATEWAYTIMEOUT       ErrorResponseCode = "GATEWAY_TIMEOUT"
 	INTERNALERROR        ErrorResponseCode = "INTERNAL_ERROR"
 	NOTFOUND             ErrorResponseCode = "NOT_FOUND"
 	NOTIMPLEMENTED       ErrorResponseCode = "NOT_IMPLEMENTED"
+	TOOMANYREQUESTS      ErrorResponseCode = "TOO_MANY_REQUESTS"
 	UNAUTHORIZED         ErrorResponseCode = "UNAUTHORIZED"
 	UNKNOWNGITPROVIDER   ErrorResponseCode = "UNKNOWN_GIT_PROVIDER"
 	UNPROCESSABLECONTENT ErrorResponseCode = "UNPROCESSABLE_CONTENT"
@@ -5589,6 +5591,9 @@ type Conflict = ErrorResponse
 // Forbidden Standard error response format
 type Forbidden = ErrorResponse
 
+// GatewayTimeout Standard error response format
+type GatewayTimeout = ErrorResponse
+
 // InternalError Standard error response format
 type InternalError = ErrorResponse
 
@@ -5597,6 +5602,9 @@ type NotFound = ErrorResponse
 
 // NotImplemented Standard error response format
 type NotImplemented = ErrorResponse
+
+// TooManyRequests Standard error response format
+type TooManyRequests = ErrorResponse
 
 // Unauthorized Standard error response format
 type Unauthorized = ErrorResponse

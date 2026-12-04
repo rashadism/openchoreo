@@ -25414,8 +25414,10 @@ type ListReleaseBindingAteSessionsResp struct {
 	JSON403      *Forbidden
 	JSON404      *NotFound
 	JSON409      *Conflict
+	JSON429      *TooManyRequests
 	JSON500      *InternalError
 	JSON501      *NotImplemented
+	JSON504      *GatewayTimeout
 }
 
 // Status returns HTTPResponse.Status
@@ -25442,8 +25444,10 @@ type DeleteReleaseBindingAteSessionResp struct {
 	JSON403      *Forbidden
 	JSON404      *NotFound
 	JSON409      *Conflict
+	JSON429      *TooManyRequests
 	JSON500      *InternalError
 	JSON501      *NotImplemented
+	JSON504      *GatewayTimeout
 }
 
 // Status returns HTTPResponse.Status
@@ -25471,8 +25475,10 @@ type GetReleaseBindingAteSessionResp struct {
 	JSON403      *Forbidden
 	JSON404      *NotFound
 	JSON409      *Conflict
+	JSON429      *TooManyRequests
 	JSON500      *InternalError
 	JSON501      *NotImplemented
+	JSON504      *GatewayTimeout
 }
 
 // Status returns HTTPResponse.Status
@@ -25500,8 +25506,10 @@ type SuspendReleaseBindingAteSessionResp struct {
 	JSON403      *Forbidden
 	JSON404      *NotFound
 	JSON409      *Conflict
+	JSON429      *TooManyRequests
 	JSON500      *InternalError
 	JSON501      *NotImplemented
+	JSON504      *GatewayTimeout
 }
 
 // Status returns HTTPResponse.Status
@@ -25529,8 +25537,10 @@ type WakeReleaseBindingAteSessionResp struct {
 	JSON403      *Forbidden
 	JSON404      *NotFound
 	JSON409      *Conflict
+	JSON429      *TooManyRequests
 	JSON500      *InternalError
 	JSON501      *NotImplemented
+	JSON504      *GatewayTimeout
 }
 
 // Status returns HTTPResponse.Status
@@ -42446,6 +42456,13 @@ func ParseListReleaseBindingAteSessionsResp(rsp *http.Response) (*ListReleaseBin
 		}
 		response.JSON409 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest TooManyRequests
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON429 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest InternalError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -42459,6 +42476,13 @@ func ParseListReleaseBindingAteSessionsResp(rsp *http.Response) (*ListReleaseBin
 			return nil, err
 		}
 		response.JSON501 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 504:
+		var dest GatewayTimeout
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON504 = &dest
 
 	}
 
@@ -42514,6 +42538,13 @@ func ParseDeleteReleaseBindingAteSessionResp(rsp *http.Response) (*DeleteRelease
 		}
 		response.JSON409 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest TooManyRequests
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON429 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest InternalError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -42527,6 +42558,13 @@ func ParseDeleteReleaseBindingAteSessionResp(rsp *http.Response) (*DeleteRelease
 			return nil, err
 		}
 		response.JSON501 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 504:
+		var dest GatewayTimeout
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON504 = &dest
 
 	}
 
@@ -42589,6 +42627,13 @@ func ParseGetReleaseBindingAteSessionResp(rsp *http.Response) (*GetReleaseBindin
 		}
 		response.JSON409 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest TooManyRequests
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON429 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest InternalError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -42602,6 +42647,13 @@ func ParseGetReleaseBindingAteSessionResp(rsp *http.Response) (*GetReleaseBindin
 			return nil, err
 		}
 		response.JSON501 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 504:
+		var dest GatewayTimeout
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON504 = &dest
 
 	}
 
@@ -42664,6 +42716,13 @@ func ParseSuspendReleaseBindingAteSessionResp(rsp *http.Response) (*SuspendRelea
 		}
 		response.JSON409 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest TooManyRequests
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON429 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest InternalError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -42677,6 +42736,13 @@ func ParseSuspendReleaseBindingAteSessionResp(rsp *http.Response) (*SuspendRelea
 			return nil, err
 		}
 		response.JSON501 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 504:
+		var dest GatewayTimeout
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON504 = &dest
 
 	}
 
@@ -42739,6 +42805,13 @@ func ParseWakeReleaseBindingAteSessionResp(rsp *http.Response) (*WakeReleaseBind
 		}
 		response.JSON409 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest TooManyRequests
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON429 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest InternalError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -42752,6 +42825,13 @@ func ParseWakeReleaseBindingAteSessionResp(rsp *http.Response) (*WakeReleaseBind
 			return nil, err
 		}
 		response.JSON501 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 504:
+		var dest GatewayTimeout
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON504 = &dest
 
 	}
 

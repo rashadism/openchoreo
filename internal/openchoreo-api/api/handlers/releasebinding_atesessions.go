@@ -30,6 +30,8 @@ type ateSessionFailure struct {
 	message string
 	// resource names what was not found, for a 404.
 	resource string
+	// retryAfter is in seconds, for a 429.
+	retryAfter int
 }
 
 func (h *Handler) ateEnabled() bool {
@@ -38,6 +40,7 @@ func (h *Handler) ateEnabled() bool {
 
 func (h *Handler) ateSessionFailure(err error) ateSessionFailure {
 	var busy *k8sresourcessvc.AteSessionConflictError
+	var overloaded *k8sresourcessvc.AteBusyError
 	switch {
 	case errors.Is(err, services.ErrForbidden):
 		return ateSessionFailure{status: http.StatusForbidden}
@@ -59,9 +62,9 @@ func (h *Handler) ateSessionFailure(err error) ateSessionFailure {
 	case errors.Is(err, k8sresourcessvc.ErrAteTemplateAmbiguous):
 		return ateSessionFailure{status: http.StatusConflict, message: ateAmbiguousMessage}
 	case errors.Is(err, k8sresourcessvc.ErrAteTimeout):
-		return ateSessionFailure{status: http.StatusConflict, message: ateTimeoutMessage}
-	case errors.Is(err, k8sresourcessvc.ErrAteBusy):
-		return ateSessionFailure{status: http.StatusConflict, message: ateBusyMessage}
+		return ateSessionFailure{status: http.StatusGatewayTimeout, message: ateTimeoutMessage}
+	case errors.As(err, &overloaded):
+		return ateSessionFailure{status: http.StatusTooManyRequests, message: ateBusyMessage, retryAfter: overloaded.RetryAfter}
 	case errors.Is(err, k8sresourcessvc.ErrAteSessionNotFound):
 		return ateSessionFailure{status: http.StatusNotFound, resource: "Session"}
 	case errors.As(err, &busy):
@@ -122,6 +125,10 @@ func (h *Handler) ListReleaseBindingAteSessions(
 			return gen.ListReleaseBindingAteSessions404JSONResponse{NotFoundJSONResponse: notFound(f.resource)}, nil
 		case http.StatusConflict:
 			return gen.ListReleaseBindingAteSessions409JSONResponse{ConflictJSONResponse: conflict(f.message)}, nil
+		case http.StatusTooManyRequests:
+			return gen.ListReleaseBindingAteSessions429JSONResponse{TooManyRequestsJSONResponse: tooManyRequests(f.message, f.retryAfter)}, nil
+		case http.StatusGatewayTimeout:
+			return gen.ListReleaseBindingAteSessions504JSONResponse{GatewayTimeoutJSONResponse: gatewayTimeout(f.message)}, nil
 		case http.StatusNotImplemented:
 			return gen.ListReleaseBindingAteSessions501JSONResponse{NotImplementedJSONResponse: notImplemented(f.message)}, nil
 		}
@@ -158,6 +165,10 @@ func (h *Handler) GetReleaseBindingAteSession(
 			return gen.GetReleaseBindingAteSession404JSONResponse{NotFoundJSONResponse: notFound(f.resource)}, nil
 		case http.StatusConflict:
 			return gen.GetReleaseBindingAteSession409JSONResponse{ConflictJSONResponse: conflict(f.message)}, nil
+		case http.StatusTooManyRequests:
+			return gen.GetReleaseBindingAteSession429JSONResponse{TooManyRequestsJSONResponse: tooManyRequests(f.message, f.retryAfter)}, nil
+		case http.StatusGatewayTimeout:
+			return gen.GetReleaseBindingAteSession504JSONResponse{GatewayTimeoutJSONResponse: gatewayTimeout(f.message)}, nil
 		case http.StatusNotImplemented:
 			return gen.GetReleaseBindingAteSession501JSONResponse{NotImplementedJSONResponse: notImplemented(f.message)}, nil
 		}
@@ -187,6 +198,10 @@ func (h *Handler) SuspendReleaseBindingAteSession(
 			return gen.SuspendReleaseBindingAteSession404JSONResponse{NotFoundJSONResponse: notFound(f.resource)}, nil
 		case http.StatusConflict:
 			return gen.SuspendReleaseBindingAteSession409JSONResponse{ConflictJSONResponse: conflict(f.message)}, nil
+		case http.StatusTooManyRequests:
+			return gen.SuspendReleaseBindingAteSession429JSONResponse{TooManyRequestsJSONResponse: tooManyRequests(f.message, f.retryAfter)}, nil
+		case http.StatusGatewayTimeout:
+			return gen.SuspendReleaseBindingAteSession504JSONResponse{GatewayTimeoutJSONResponse: gatewayTimeout(f.message)}, nil
 		case http.StatusNotImplemented:
 			return gen.SuspendReleaseBindingAteSession501JSONResponse{NotImplementedJSONResponse: notImplemented(f.message)}, nil
 		}
@@ -216,6 +231,10 @@ func (h *Handler) WakeReleaseBindingAteSession(
 			return gen.WakeReleaseBindingAteSession404JSONResponse{NotFoundJSONResponse: notFound(f.resource)}, nil
 		case http.StatusConflict:
 			return gen.WakeReleaseBindingAteSession409JSONResponse{ConflictJSONResponse: conflict(f.message)}, nil
+		case http.StatusTooManyRequests:
+			return gen.WakeReleaseBindingAteSession429JSONResponse{TooManyRequestsJSONResponse: tooManyRequests(f.message, f.retryAfter)}, nil
+		case http.StatusGatewayTimeout:
+			return gen.WakeReleaseBindingAteSession504JSONResponse{GatewayTimeoutJSONResponse: gatewayTimeout(f.message)}, nil
 		case http.StatusNotImplemented:
 			return gen.WakeReleaseBindingAteSession501JSONResponse{NotImplementedJSONResponse: notImplemented(f.message)}, nil
 		}
@@ -245,6 +264,10 @@ func (h *Handler) DeleteReleaseBindingAteSession(
 			return gen.DeleteReleaseBindingAteSession404JSONResponse{NotFoundJSONResponse: notFound(f.resource)}, nil
 		case http.StatusConflict:
 			return gen.DeleteReleaseBindingAteSession409JSONResponse{ConflictJSONResponse: conflict(f.message)}, nil
+		case http.StatusTooManyRequests:
+			return gen.DeleteReleaseBindingAteSession429JSONResponse{TooManyRequestsJSONResponse: tooManyRequests(f.message, f.retryAfter)}, nil
+		case http.StatusGatewayTimeout:
+			return gen.DeleteReleaseBindingAteSession504JSONResponse{GatewayTimeoutJSONResponse: gatewayTimeout(f.message)}, nil
 		case http.StatusNotImplemented:
 			return gen.DeleteReleaseBindingAteSession501JSONResponse{NotImplementedJSONResponse: notImplemented(f.message)}, nil
 		}

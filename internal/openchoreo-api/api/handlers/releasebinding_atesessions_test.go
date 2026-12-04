@@ -104,8 +104,8 @@ func TestAteSessionHandlers(t *testing.T) {
 		{"busy", &k8sresourcessvc.AteSessionConflictError{Message: "busy"}, gen.SuspendReleaseBindingAteSession409JSONResponse{}},
 		{"nothing rendered yet", k8sresourcessvc.ErrAteTemplateNotFound, gen.SuspendReleaseBindingAteSession409JSONResponse{}},
 		{"a release that names another AteTemplate", k8sresourcessvc.ErrAteTemplateAmbiguous, gen.SuspendReleaseBindingAteSession409JSONResponse{}},
-		{"no answer in time", k8sresourcessvc.ErrAteTimeout, gen.SuspendReleaseBindingAteSession409JSONResponse{}},
-		{"a busy data plane", k8sresourcessvc.ErrAteBusy, gen.SuspendReleaseBindingAteSession409JSONResponse{}},
+		{"no answer in time", k8sresourcessvc.ErrAteTimeout, gen.SuspendReleaseBindingAteSession504JSONResponse{}},
+		{"a busy data plane", &k8sresourcessvc.AteBusyError{RetryAfter: 2}, gen.SuspendReleaseBindingAteSession429JSONResponse{}},
 		{"not installed in the data plane", k8sresourcessvc.ErrAteNotInstalled, gen.SuspendReleaseBindingAteSession501JSONResponse{}},
 		{"anything else", assert.AnError, gen.SuspendReleaseBindingAteSession500JSONResponse{}},
 	}
