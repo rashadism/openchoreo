@@ -25,6 +25,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation"
 	authenticationclient "k8s.io/client-go/kubernetes/typed/authentication/v1"
 
+	apigen "github.com/openchoreo/openchoreo/internal/ateor/api/gen"
 	"github.com/openchoreo/openchoreo/internal/ateor/store"
 	"github.com/openchoreo/openchoreo/internal/ateor/substrate"
 )
@@ -50,7 +51,7 @@ const (
 	podNameExtra = "authentication.kubernetes.io/pod-name"
 )
 
-var errTooMany = &apiError{http.StatusTooManyRequests, "TOO_MANY_REQUESTS", "Too many management calls are in progress. Try again."}
+var errTooMany = &apiError{http.StatusTooManyRequests, apigen.ErrorCodeTooManyRequests, "Too many management calls are in progress. Try again."}
 
 // AdminAuth admits only the cluster agent's pods, each with a token issued for the gateway and bound to that pod.
 type AdminAuth struct {
@@ -196,14 +197,7 @@ func contains(values []string, want string) bool {
 	return false
 }
 
-// AdminHandler serves the management endpoints. They are kept off the listener
-// callers use: a caller is checked by where it calls from, and these are not.
-//
-//	GET    /v1/namespaces/{namespace}/atetemplates/{name}/sessions
-//	GET    /v1/namespaces/{namespace}/atetemplates/{name}/sessions/{id}
-//	POST   /v1/namespaces/{namespace}/atetemplates/{name}/sessions/{id}/suspend
-//	POST   /v1/namespaces/{namespace}/atetemplates/{name}/sessions/{id}/wake
-//	DELETE /v1/namespaces/{namespace}/atetemplates/{name}/sessions/{id}
+// AdminHandler serves the management endpoints, kept off the listener callers use.
 func (g *Gateway) AdminHandler(auth *AdminAuth) http.Handler {
 	mux := http.NewServeMux()
 	changes := make(chan struct{}, maxAdminChanges)
@@ -219,7 +213,7 @@ func (g *Gateway) AdminHandler(auth *AdminAuth) http.Handler {
 			next(w, r, session)
 		})
 	}
-	const base = "/v1/namespaces/{namespace}/atetemplates/{name}/sessions"
+	const base = "/v1alpha1/namespaces/{namespace}/atetemplates/{name}/sessions"
 	mux.HandleFunc("GET "+base, g.adminAgent(g.listSessions))
 	mux.HandleFunc("GET "+base+"/{id}", g.adminSession(g.getSession))
 	mux.HandleFunc("POST "+base+"/{id}/suspend", change(g.suspendSession))
@@ -239,7 +233,7 @@ func (g *Gateway) AdminHandler(auth *AdminAuth) http.Handler {
 			return
 		}
 		if !ok {
-			g.fail(w, r, &apiError{http.StatusUnauthorized, "UNAUTHORIZED", "A token of the cluster agent is required."})
+			g.fail(w, r, &apiError{http.StatusUnauthorized, apigen.ErrorCodeUnauthorized, "A token of the cluster agent is required."})
 			return
 		}
 		select {
@@ -263,12 +257,12 @@ func (g *Gateway) adminAgent(next func(http.ResponseWriter, *http.Request, *stor
 		// A name alone could be an AteTemplate another release took over, so the component must match.
 		component := r.URL.Query().Get("component")
 		if component == "" {
-			g.fail(w, r, &apiError{http.StatusBadRequest, "INVALID_REQUEST", "The component query parameter is required."})
+			g.fail(w, r, &apiError{http.StatusBadRequest, apigen.ErrorCodeInvalidRequest, "The component query parameter is required."})
 			return
 		}
 		agent, err := g.store.AgentByName(r.Context(), r.PathValue("namespace"), r.PathValue("name"))
 		if errors.Is(err, store.ErrNotFound) || (err == nil && agent.ComponentUID != component) {
-			g.fail(w, r, &apiError{http.StatusNotFound, "AGENT_NOT_FOUND", "No such agent."})
+			g.fail(w, r, &apiError{http.StatusNotFound, apigen.ErrorCodeAgentNotFound, "No such agent."})
 			return
 		}
 		if err != nil {
@@ -299,9 +293,8 @@ func (g *Gateway) adminSession(next func(http.ResponseWriter, *http.Request, *st
 const actorMissing = "Missing"
 
 type sessionList struct {
-	Items []sessionResponse `json:"items"`
-	// NextCursor is set when there are more sessions. Send it back as the
-	// cursor of the next call.
+	Items []apigen.Session `json:"items"`
+	// NextCursor is set when there are more sessions.
 	NextCursor string `json:"nextCursor,omitempty"`
 }
 
@@ -311,7 +304,7 @@ func (g *Gateway) listSessions(w http.ResponseWriter, r *http.Request, agent *st
 	if raw := r.URL.Query().Get("limit"); raw != "" {
 		n, err := strconv.Atoi(raw)
 		if err != nil || n < 1 || n > maxSessionPage {
-			g.fail(w, r, &apiError{http.StatusBadRequest, "INVALID_REQUEST",
+			g.fail(w, r, &apiError{http.StatusBadRequest, apigen.ErrorCodeInvalidRequest,
 				"limit must be between 1 and " + strconv.Itoa(maxSessionPage) + "."})
 			return
 		}
@@ -319,14 +312,14 @@ func (g *Gateway) listSessions(w http.ResponseWriter, r *http.Request, agent *st
 	}
 	sessions, err := g.store.SessionsPage(r.Context(), agent.UID, limit+1, r.URL.Query().Get("cursor"))
 	if errors.Is(err, store.ErrNotFound) {
-		g.fail(w, r, &apiError{http.StatusBadRequest, "INVALID_REQUEST", "The cursor is not valid."})
+		g.fail(w, r, &apiError{http.StatusBadRequest, apigen.ErrorCodeInvalidRequest, "The cursor is not valid."})
 		return
 	}
 	if err != nil {
 		g.fail(w, r, err)
 		return
 	}
-	out := sessionList{Items: make([]sessionResponse, 0, len(sessions))}
+	out := sessionList{Items: make([]apigen.Session, 0, len(sessions))}
 	if len(sessions) > limit {
 		sessions = sessions[:limit]
 		out.NextCursor = sessions[limit-1].ID
@@ -362,7 +355,9 @@ func (g *Gateway) listSessions(w http.ResponseWriter, r *http.Request, agent *st
 
 	for i, s := range sessions {
 		item := describe(s, nil)
-		item.Actor = states[i]
+		if states[i] != "" {
+			item.Actor = &states[i]
+		}
 		out.Items = append(out.Items, item)
 	}
 	writeJSON(w, http.StatusOK, out)

@@ -197,6 +197,8 @@ openapi-codegen: oapi-codegen ## Generate Go server and client code from OpenAPI
 	$(OAPI_CODEGEN) -config internal/openchoreo-api/api/cfg-server.yaml openapi/openchoreo-api.yaml
 	@$(call log, "Generating OpenChoreo API OpenAPI client")
 	$(OAPI_CODEGEN) -config internal/openchoreo-api/api/cfg-client.yaml openapi/openchoreo-api.yaml
+	@$(call log, "Generating Agent Substrate session API models")
+	$(OAPI_CODEGEN) -config internal/ateor/api/cfg-models.yaml openapi/ateor-gateway-api.yaml
 	@$(call log, "Generating Observer OpenAPI models")
 	$(OAPI_CODEGEN) -config internal/observer/api/cfg-models.yaml openapi/observer-api.yaml
 	@$(call log, "Generating Observer OpenAPI server interface")

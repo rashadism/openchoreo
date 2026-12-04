@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 	ateapi "go.ate.dev/substrate/api/ateapi/v1"
 
+	apigen "github.com/openchoreo/openchoreo/internal/ateor/api/gen"
 	"github.com/openchoreo/openchoreo/internal/ateor/store"
 	"github.com/openchoreo/openchoreo/internal/ateor/substrate"
 )
@@ -24,29 +25,16 @@ const maxRequestBytes = 4 << 10
 
 var requestIDPattern = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
 
-type createSessionRequest struct {
-	// RequestID is chosen by the caller. Sending it again returns the session
-	// the first call made, so a create can be retried.
-	RequestID string `json:"requestId"`
-}
-
-type sessionResponse struct {
-	ID    string             `json:"id"`
-	State store.SessionState `json:"state"`
-	// Revision is the revision of the agent the session runs on.
-	Revision string `json:"revision"`
-	// Actor is the state Substrate reports for the session's actor.
-	Actor        string    `json:"actor,omitempty"`
-	Message      string    `json:"message,omitempty"`
-	CreatedAt    time.Time `json:"createdAt"`
-	LastActivity time.Time `json:"lastActivity"`
-}
-
-func describe(s *store.Session, actor *ateapi.Actor) sessionResponse {
-	out := sessionResponse{ID: s.ID, State: s.State, Revision: s.Revision, Message: s.Message,
+func describe(s *store.Session, actor *ateapi.Actor) apigen.Session {
+	id, _ := uuid.Parse(s.ID)
+	out := apigen.Session{Id: id, State: apigen.SessionState(s.State), Revision: s.Revision,
 		CreatedAt: s.CreatedAt, LastActivity: s.LastActivity}
+	if s.Message != "" {
+		out.Message = &s.Message
+	}
 	if actor != nil {
-		out.Actor = actorState(actor)
+		state := actorState(actor)
+		out.Actor = &state
 	}
 	return out
 }
@@ -60,7 +48,7 @@ func actorState(actor *ateapi.Actor) string {
 func (g *Gateway) serveAPI(w http.ResponseWriter, r *http.Request, agent *store.Agent, from *caller, rest string) {
 	parts := strings.Split(strings.TrimSuffix(rest, "/"), "/")
 	if parts[0] != "sessions" || len(parts) > 3 {
-		g.fail(w, r, &apiError{http.StatusNotFound, "NOT_FOUND", "No such endpoint."})
+		g.fail(w, r, &apiError{http.StatusNotFound, apigen.ErrorCodeNotFound, "No such endpoint."})
 		return
 	}
 	if len(parts) == 1 {
@@ -99,32 +87,32 @@ func (g *Gateway) serveAPI(w http.ResponseWriter, r *http.Request, agent *store.
 	case action == "wake":
 		g.wakeSession(w, r, session)
 	default:
-		g.fail(w, r, &apiError{http.StatusNotFound, "NOT_FOUND", "No such endpoint."})
+		g.fail(w, r, &apiError{http.StatusNotFound, apigen.ErrorCodeNotFound, "No such endpoint."})
 	}
 }
 
 func (g *Gateway) methodNotAllowed(w http.ResponseWriter, r *http.Request, allowed ...string) {
 	w.Header().Set("Allow", strings.Join(allowed, ", "))
-	g.fail(w, r, &apiError{http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Method not allowed."})
+	g.fail(w, r, &apiError{http.StatusMethodNotAllowed, apigen.ErrorCodeMethodNotAllowed, "Method not allowed."})
 }
 
 func (g *Gateway) createSession(w http.ResponseWriter, r *http.Request, agent *store.Agent, from *caller) {
-	var req createSessionRequest
+	var req apigen.CreateSessionRequest
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxRequestBytes))
 	if err == nil {
 		err = json.Unmarshal(body, &req)
 	}
-	if err != nil || !requestIDPattern.MatchString(req.RequestID) {
-		g.fail(w, r, &apiError{http.StatusBadRequest, "INVALID_REQUEST",
+	if err != nil || !requestIDPattern.MatchString(req.RequestId) {
+		g.fail(w, r, &apiError{http.StatusBadRequest, apigen.ErrorCodeInvalidRequest,
 			"Send a JSON body with a requestId of 1 to 128 letters, digits, '.', '_', ':' or '-'."})
 		return
 	}
 
 	owner := g.claimOwner()
-	session, created, err := g.store.CreateSession(r.Context(), agent.UID, from.String(), req.RequestID,
+	session, created, err := g.store.CreateSession(r.Context(), agent.UID, from.String(), req.RequestId,
 		owner, g.cfg.ClaimTTL)
 	if errors.Is(err, store.ErrNoRevision) {
-		g.fail(w, r, &apiError{http.StatusServiceUnavailable, "AGENT_NOT_READY", "The agent has no revision ready for sessions."})
+		g.fail(w, r, &apiError{http.StatusServiceUnavailable, apigen.ErrorCodeAgentNotReady, "The agent has no revision ready for sessions."})
 		return
 	}
 	if err != nil {
@@ -157,7 +145,7 @@ func (g *Gateway) createSession(w http.ResponseWriter, r *http.Request, agent *s
 		if err := g.store.SetState(cleanup, session.ID, store.SessionFailed, "The session's actor could not be set up."); err != nil {
 			g.log.Error("Session state could not be saved", "session", session.ID, "error", err)
 		}
-		g.fail(w, r, &apiError{http.StatusBadGateway, "SESSION_FAILED", "The session could not be created."})
+		g.fail(w, r, &apiError{http.StatusBadGateway, apigen.ErrorCodeSessionFailed, "The session could not be created."})
 		return
 	}
 	session.State = store.SessionReady
@@ -220,10 +208,10 @@ func (g *Gateway) claimOwner() string {
 	return g.cfg.ReplicaID + "/" + uuid.NewString()[:8]
 }
 
-var errBusy = &apiError{http.StatusConflict, "SESSION_BUSY", "Another operation is in progress on the session. Try again."}
+var errBusy = &apiError{http.StatusConflict, apigen.ErrorCodeSessionBusy, "Another operation is in progress on the session. Try again."}
 
 func notReady(session *store.Session) *apiError {
-	return &apiError{http.StatusConflict, "SESSION_NOT_READY", "The session is " + string(session.State) + "."}
+	return &apiError{http.StatusConflict, apigen.ErrorCodeSessionNotReady, "The session is " + string(session.State) + "."}
 }
 
 func (g *Gateway) suspendSession(w http.ResponseWriter, r *http.Request, session *store.Session) {
@@ -353,7 +341,7 @@ func (g *Gateway) deleteSession(w http.ResponseWriter, r *http.Request, session 
 // serveSelf answers an agent's calls about its own session, made to the gateway's own address.
 func (g *Gateway) serveSelf(w http.ResponseWriter, r *http.Request, from *caller) {
 	if r.URL.Path != apiPrefix+"session/suspend" {
-		g.fail(w, r, &apiError{http.StatusNotFound, "NOT_FOUND", "No such endpoint."})
+		g.fail(w, r, &apiError{http.StatusNotFound, apigen.ErrorCodeNotFound, "No such endpoint."})
 		return
 	}
 	if r.Method != http.MethodPost {
@@ -377,7 +365,7 @@ func (g *Gateway) serveSelf(w http.ResponseWriter, r *http.Request, from *caller
 	select {
 	case g.selfSuspends <- struct{}{}:
 	default:
-		g.fail(w, r, &apiError{http.StatusTooManyRequests, "TOO_MANY_REQUESTS", "Too many suspends are in progress. Try again."})
+		g.fail(w, r, &apiError{http.StatusTooManyRequests, apigen.ErrorCodeTooManyRequests, "Too many suspends are in progress. Try again."})
 		return
 	}
 	// The answer has to leave before the actor is frozen.

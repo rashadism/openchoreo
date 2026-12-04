@@ -27,6 +27,7 @@ import (
 	k8slabels "k8s.io/apimachinery/pkg/labels"
 
 	atev1alpha1 "github.com/openchoreo/openchoreo/api/ate/v1alpha1"
+	apigen "github.com/openchoreo/openchoreo/internal/ateor/api/gen"
 	"github.com/openchoreo/openchoreo/internal/ateor/store"
 )
 
@@ -276,11 +277,11 @@ func (h *harness) do(method, host, path, peer string, headers map[string]string,
 
 func (h *harness) createSession(t *testing.T, requestID string) string {
 	t.Helper()
-	rec := h.do(http.MethodPost, agentHost, "/_ate/v1/sessions", "10.0.0.5", nil, `{"requestId":"`+requestID+`"}`)
+	rec := h.do(http.MethodPost, agentHost, "/_ate/v1alpha1/sessions", "10.0.0.5", nil, `{"requestId":"`+requestID+`"}`)
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
-	var out sessionResponse
+	var out apigen.Session
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
-	return out.ID
+	return out.Id.String()
 }
 
 func TestCreateSessionWritesPolicyBeforeReady(t *testing.T) {
@@ -298,7 +299,7 @@ func TestCreateSessionWritesPolicyBeforeReady(t *testing.T) {
 	assert.Equal(t, store.SessionReady, h.store.sessions[id].State)
 	assert.Equal(t, "component:web", h.store.sessions[id].Creator)
 
-	again := h.do(http.MethodPost, agentHost, "/_ate/v1/sessions", "10.0.0.5", nil, `{"requestId":"user-1"}`)
+	again := h.do(http.MethodPost, agentHost, "/_ate/v1alpha1/sessions", "10.0.0.5", nil, `{"requestId":"user-1"}`)
 	assert.Equal(t, http.StatusOK, again.Code)
 	assert.Contains(t, again.Body.String(), id)
 }
@@ -306,7 +307,7 @@ func TestCreateSessionWritesPolicyBeforeReady(t *testing.T) {
 func TestSessionIsNotUsableWithoutItsPolicy(t *testing.T) {
 	h := newHarness(t)
 	h.substrate.failRule = true
-	rec := h.do(http.MethodPost, agentHost, "/_ate/v1/sessions", "10.0.0.5", nil, `{"requestId":"user-1"}`)
+	rec := h.do(http.MethodPost, agentHost, "/_ate/v1alpha1/sessions", "10.0.0.5", nil, `{"requestId":"user-1"}`)
 	assert.Equal(t, http.StatusBadGateway, rec.Code)
 	for id, s := range h.store.sessions {
 		assert.Equal(t, store.SessionFailed, s.State)
@@ -346,13 +347,13 @@ func TestCallersOutsideTheProjectLearnNothing(t *testing.T) {
 	}{
 		{"another project's pod calls the agent", http.MethodGet, agentHost, "/", "10.0.0.9",
 			map[string]string{SessionHeader: id}, ""},
-		{"another project's pod creates a session", http.MethodPost, agentHost, "/_ate/v1/sessions", "10.0.0.9",
+		{"another project's pod creates a session", http.MethodPost, agentHost, "/_ate/v1alpha1/sessions", "10.0.0.9",
 			nil, `{"requestId":"x"}`},
-		{"another project's pod reads a session", http.MethodGet, agentHost, "/_ate/v1/sessions/" + id, "10.0.0.9", nil, ""},
+		{"another project's pod reads a session", http.MethodGet, agentHost, "/_ate/v1alpha1/sessions/" + id, "10.0.0.9", nil, ""},
 		{"an unknown host", http.MethodGet, "nothing." + projectNS + ".svc.cluster.local", "/", "10.0.0.5", nil, ""},
 		{"a bare name resolves in the caller's own namespace only", http.MethodGet, "notes", "/", "10.0.0.9", nil, ""},
 		{"a pod uses the gateway's own address", http.MethodPost, "ateor-gateway.ateor.svc.cluster.local",
-			"/_ate/v1/session/suspend", "10.0.0.5", nil, ""},
+			"/_ate/v1alpha1/session/suspend", "10.0.0.5", nil, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -386,8 +387,8 @@ func TestSessionBelongsToItsAgent(t *testing.T) {
 
 	for _, rec := range []*httptest.ResponseRecorder{
 		h.do(http.MethodGet, otherHost, "/", "10.0.0.5", map[string]string{SessionHeader: id}, ""),
-		h.do(http.MethodGet, otherHost, "/_ate/v1/sessions/"+id, "10.0.0.5", nil, ""),
-		h.do(http.MethodDelete, otherHost, "/_ate/v1/sessions/"+id, "10.0.0.5", nil, ""),
+		h.do(http.MethodGet, otherHost, "/_ate/v1alpha1/sessions/"+id, "10.0.0.5", nil, ""),
+		h.do(http.MethodDelete, otherHost, "/_ate/v1alpha1/sessions/"+id, "10.0.0.5", nil, ""),
 		h.do(http.MethodGet, agentHost, "/", "10.0.0.5", map[string]string{SessionHeader: "not-a-session"}, ""),
 		h.do(http.MethodGet, agentHost, "/", "10.0.0.5", map[string]string{SessionHeader: strings.ToUpper(id)}, ""),
 		h.do(http.MethodGet, agentHost, "/", "10.0.0.5", map[string]string{SessionHeader: "{" + id + "}"}, ""),
@@ -470,14 +471,14 @@ func TestCallNeedsASession(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, rec.Code)
 	assert.Empty(t, h.store.sessions, "a call without a session never starts one")
 
-	bad := h.do(http.MethodPost, agentHost, "/_ate/v1/sessions", "10.0.0.5", nil, `{"requestId":"has spaces"}`)
+	bad := h.do(http.MethodPost, agentHost, "/_ate/v1alpha1/sessions", "10.0.0.5", nil, `{"requestId":"has spaces"}`)
 	assert.Equal(t, http.StatusBadRequest, bad.Code)
 }
 
 func TestDeleteSession(t *testing.T) {
 	h := newHarness(t)
 	id := h.createSession(t, "user-1")
-	rec := h.do(http.MethodDelete, agentHost, "/_ate/v1/sessions/"+id, "10.0.0.5", nil, "")
+	rec := h.do(http.MethodDelete, agentHost, "/_ate/v1alpha1/sessions/"+id, "10.0.0.5", nil, "")
 	assert.Equal(t, http.StatusNoContent, rec.Code)
 	assert.NotContains(t, h.substrate.actors, projectNS+"-aaaa/"+id)
 	after := h.do(http.MethodGet, agentHost, "/", "10.0.0.5", map[string]string{SessionHeader: id}, "")
