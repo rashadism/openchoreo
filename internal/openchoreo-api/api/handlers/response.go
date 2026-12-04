@@ -50,6 +50,20 @@ func internalError() gen.InternalErrorJSONResponse {
 }
 
 //nolint:unparam // shared helper; message is supplied by callers
+func tooManyRequests(message string, retryAfter int) gen.TooManyRequestsJSONResponse {
+	return gen.TooManyRequestsJSONResponse{
+		Body:    gen.ErrorResponse{Code: gen.TOOMANYREQUESTS, Error: message},
+		Headers: gen.TooManyRequestsResponseHeaders{RetryAfter: retryAfter},
+	}
+}
+
+func gatewayTimeout(message string) gen.GatewayTimeoutJSONResponse {
+	return gen.GatewayTimeoutJSONResponse{
+		Code:  gen.GATEWAYTIMEOUT,
+		Error: message,
+	}
+}
+
 func notImplemented(message string) gen.NotImplementedJSONResponse {
 	return gen.NotImplementedJSONResponse{
 		Code:  gen.NOTIMPLEMENTED,

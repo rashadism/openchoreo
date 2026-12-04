@@ -270,7 +270,11 @@ func (s *k8sResourcesService) callAteGateway(ctx context.Context, target *ateTar
 	}
 	switch resp.StatusCode {
 	case http.StatusTooManyRequests:
-		return ErrAteBusy
+		wait, err := strconv.Atoi(resp.Header.Get("Retry-After"))
+		if err != nil || wait < 1 {
+			wait = 1
+		}
+		return &AteBusyError{RetryAfter: wait}
 	case http.StatusGatewayTimeout:
 		return ErrAteTimeout
 	}

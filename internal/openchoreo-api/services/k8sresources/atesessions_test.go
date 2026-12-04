@@ -126,7 +126,11 @@ func TestAteSessions(t *testing.T) {
 					assert.Equal(t, "Another operation is in progress.", conflict.Message)
 				}},
 			{"too many calls", http.StatusTooManyRequests, `{"error":{"code":"TOO_MANY_REQUESTS","message":"x"}}`,
-				func(t *testing.T, err error) { assert.ErrorIs(t, err, ErrAteBusy) }},
+				func(t *testing.T, err error) {
+					var busy *AteBusyError
+					require.ErrorAs(t, err, &busy)
+					assert.Equal(t, 2, busy.RetryAfter)
+				}},
 			{"a tunnel that timed out", http.StatusGatewayTimeout, ``,
 				func(t *testing.T, err error) { assert.ErrorIs(t, err, ErrAteTimeout) }},
 			{"a data plane without the chart", http.StatusNotFound, ``,
@@ -139,6 +143,9 @@ func TestAteSessions(t *testing.T) {
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				svc := ateService(t, "ate", func(w http.ResponseWriter, _ *http.Request) {
+					if tt.status == http.StatusTooManyRequests {
+						w.Header().Set("Retry-After", "2")
+					}
 					w.WriteHeader(tt.status)
 					_, _ = w.Write([]byte(tt.body))
 				})
