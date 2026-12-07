@@ -135,6 +135,34 @@ func TestCreateSessionIsIdempotent(t *testing.T) {
 	assert.ErrorIs(t, err, ErrNotFound)
 }
 
+func TestRequestIDIsFreeOnceItsSessionEnds(t *testing.T) {
+	s := open(t)
+	ctx := context.Background()
+	a := readyAgent(t, s, time.Minute)
+
+	for _, ended := range []SessionState{SessionFailed, SessionLost, SessionDeleting, SessionDeleted} {
+		first, _, err := s.CreateSession(ctx, a.UID, "component:web", "user-42", "op", time.Minute)
+		require.NoError(t, err)
+		require.NoError(t, s.SetReady(ctx, first.ID, "op", "actor-uid"))
+		again, isNew, err := s.CreateSession(ctx, a.UID, "component:web", "user-42", "op", time.Minute)
+		require.NoError(t, err)
+		assert.False(t, isNew, "a Ready session keeps its request ID")
+		assert.Equal(t, first.ID, again.ID)
+
+		require.NoError(t, s.SetState(ctx, first.ID, ended, ""))
+		next, isNew, err := s.CreateSession(ctx, a.UID, "component:web", "user-42", "op", time.Minute)
+		require.NoError(t, err)
+		assert.True(t, isNew, "a %s session no longer holds its request ID", ended)
+		assert.NotEqual(t, first.ID, next.ID)
+		assert.Equal(t, SessionCreating, next.State)
+
+		old, err := s.Session(ctx, first.ID)
+		require.NoError(t, err)
+		assert.Equal(t, ended, old.State, "the ended session keeps its record")
+		require.NoError(t, s.SetState(ctx, next.ID, SessionDeleted, ""))
+	}
+}
+
 func TestNoSessionOnADeletingAgent(t *testing.T) {
 	s := open(t)
 	ctx := context.Background()

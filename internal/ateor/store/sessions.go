@@ -26,6 +26,11 @@ const (
 
 var ErrNoRevision = errors.New("agent has no ready revision")
 
+// liveSession is true of a session whose request ID is still taken. No session returns to these states.
+const liveSession = "state IN ('Creating', 'Ready')"
+
+const createAttempts = 3
+
 // Session is one session of an agent. Its ID is the name of its actor.
 type Session struct {
 	ID           string
@@ -59,7 +64,7 @@ func scanSession(row pgx.Row) (*Session, error) {
 	return &s, nil
 }
 
-// CreateSession returns the session the creator's request ID made before, if any. The revision is held until the row is in.
+// CreateSession returns the live session the creator's request ID made before, if any. The revision is held until the row is in.
 func (s *Store) CreateSession(ctx context.Context, agentUID, creator, requestID, owner string,
 	claim time.Duration) (session *Session, created bool, err error) {
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
@@ -75,21 +80,28 @@ func (s *Store) CreateSession(ctx context.Context, agentUID, creator, requestID,
 		if err != nil {
 			return err
 		}
-		tag, err := tx.Exec(ctx,
-			`INSERT INTO ateor_sessions (id, agent_uid, revision, namespace, atespace, creator, request_id, state,
-				claim_owner, claim_expires)
-			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now() + $10::interval)
-			 ON CONFLICT (agent_uid, creator, request_id) DO NOTHING`,
-			uuid.NewString(), agentUID, revision, namespace, atespace, creator, requestID, SessionCreating,
-			owner, claim)
-		if err != nil {
-			return err
+		for range createAttempts {
+			tag, err := tx.Exec(ctx,
+				`INSERT INTO ateor_sessions (id, agent_uid, revision, namespace, atespace, creator, request_id, state,
+					claim_owner, claim_expires)
+				 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now() + $10::interval)
+				 ON CONFLICT (agent_uid, creator, request_id) WHERE `+liveSession+` DO NOTHING`,
+				uuid.NewString(), agentUID, revision, namespace, atespace, creator, requestID, SessionCreating,
+				owner, claim)
+			if err != nil {
+				return err
+			}
+			created = tag.RowsAffected() == 1
+			session, err = scanSession(tx.QueryRow(ctx,
+				"SELECT "+sessionColumns+` FROM ateor_sessions
+				 WHERE agent_uid = $1 AND creator = $2 AND request_id = $3 AND `+liveSession,
+				agentUID, creator, requestID))
+			// The session that was in the way can end before it is read, which frees the request ID.
+			if !errors.Is(err, ErrNotFound) {
+				return err
+			}
 		}
-		created = tag.RowsAffected() == 1
-		session, err = scanSession(tx.QueryRow(ctx,
-			"SELECT "+sessionColumns+" FROM ateor_sessions WHERE agent_uid = $1 AND creator = $2 AND request_id = $3",
-			agentUID, creator, requestID))
-		return err
+		return ErrNotFound
 	})
 	return session, created, err
 }

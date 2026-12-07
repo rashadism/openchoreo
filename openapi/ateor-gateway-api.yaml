@@ -58,7 +58,8 @@ paths:
       summary: Start a session
       description: |
         Starts a session and its sandbox. The call is safe to repeat: the same `requestId` from
-        the same caller on the same agent returns the session the first call made.
+        the same caller on the same agent returns the session the first call made, for as long as
+        that session is `Creating` or `Ready`. After that the `requestId` starts a new session.
       requestBody:
         required: true
         content:
@@ -327,7 +328,8 @@ components:
           pattern: '^[A-Za-z0-9._:-]{1,128}$'
           description: |
             Chosen by the caller. Sending it again returns the session that caller's first call
-            made, so a create can be retried.
+            made, so a create can be retried. Once that session is deleted, failed or lost, the
+            same value starts a new one.
           example: user-42
 
     Session:

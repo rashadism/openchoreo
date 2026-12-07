@@ -49,7 +49,8 @@ const (
 // CreateSessionRequest defines model for CreateSessionRequest.
 type CreateSessionRequest struct {
 	// RequestId Chosen by the caller. Sending it again returns the session that caller's first call
-	// made, so a create can be retried.
+	// made, so a create can be retried. Once that session is deleted, failed or lost, the
+	// same value starts a new one.
 	RequestId string `json:"requestId"`
 }
 

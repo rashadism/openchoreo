@@ -121,7 +121,7 @@ A component that depends on an agent gets the agent's address the usual way, thr
 
 To start or manage a session, a component sends a Kubernetes ServiceAccount token issued for `ateor-gateway`. The chart's admission policy mounts that token in the containers of every component pod of a project whose namespace has the `ate.openchoreo.dev/atespace` label, and sets `ATE_TOKEN_FILE` to its path. Init containers do not get it, and a container that already sets the variable keeps its own value. No ComponentType has to change. Kubernetes renews the file, so read it for each call. A pod that was already running when the chart was installed gets the token when it restarts. The audience, the mount path and the variable name are chart values under `componentToken`.
 
-A session is started with an explicit call. `requestId` is chosen by the caller, and the same caller sending the same one again gets the same session:
+A session is started with an explicit call. `requestId` is chosen by the caller, and the same caller sending the same one again gets the same session. Once that session is deleted or has failed, the same `requestId` starts a new one:
 
 ```bash
 curl -X POST -H "Authorization: Bearer $(cat $ATE_TOKEN_FILE)" -d '{"requestId": "user-42"}' $AGENT_URL/_ate/v1alpha1/sessions

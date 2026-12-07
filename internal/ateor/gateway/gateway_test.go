@@ -111,7 +111,9 @@ func (f *fakeStore) CreateSession(_ context.Context, agentUID, creator, requestI
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if id, ok := f.byReq[agentUID+"/"+creator+"/"+requestID]; ok {
-		return f.sessions[id], false, nil
+		if s := f.sessions[id]; s.State == store.SessionCreating || s.State == store.SessionReady {
+			return s, false, nil
+		}
 	}
 	var agent *store.Agent
 	for _, a := range f.agents {
@@ -569,6 +571,20 @@ func TestARequestIDBelongsToItsCaller(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &other))
 	assert.NotEqual(t, id, other.Id.String())
 	assert.Equal(t, "component:cart", h.store.sessions[other.Id.String()].Creator)
+}
+
+func TestARequestIDStartsANewSessionOnceItsSessionEnds(t *testing.T) {
+	h := newHarness(t)
+	first := h.createSession(t, "user-1")
+	rec := h.do(http.MethodDelete, agentHost, "/_ate/v1alpha1/sessions/"+first, "10.0.0.5", nil, "")
+	require.Equal(t, http.StatusNoContent, rec.Code)
+	second := h.createSession(t, "user-1")
+	assert.NotEqual(t, first, second)
+
+	delete(h.substrate.actors, projectNS+"-aaaa/"+second)
+	rec = h.do(http.MethodGet, agentHost, "/_ate/v1alpha1/sessions/"+second, "10.0.0.5", nil, "")
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.NotEqual(t, second, h.createSession(t, "user-1"), "a lost session does not hold its request ID")
 }
 
 func TestServiceHost(t *testing.T) {
