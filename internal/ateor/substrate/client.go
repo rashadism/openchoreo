@@ -164,6 +164,20 @@ func IsNotFound(err error) bool { return status.Code(err) == codes.NotFound }
 
 func IsAlreadyExists(err error) bool { return status.Code(err) == codes.AlreadyExists }
 
+// IsNoRoom reports that no worker can take the actor right now.
+func IsNoRoom(err error) bool { return status.Code(err) == codes.ResourceExhausted }
+
+// IsRefused reports an actor that crashed or is larger than every worker.
+func IsRefused(err error) bool { return status.Code(err) == codes.FailedPrecondition }
+
+// IsContended reports that another operation holds the actor.
+func IsContended(err error) bool { return status.Code(err) == codes.Aborted }
+
+func IsUnavailable(err error) bool {
+	code := status.Code(err)
+	return code == codes.Unavailable || code == codes.DeadlineExceeded
+}
+
 func (c *Client) ctx(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(ctx, c.timeout)
 }

@@ -263,18 +263,26 @@ func (s *k8sResourcesService) callAteGateway(ctx context.Context, target *ateTar
 		return ErrAteSessionNotFound
 	case apigen.ErrorCodeAgentNotFound:
 		return ErrAteTemplateNotFound
-	case apigen.ErrorCodeSessionBusy, apigen.ErrorCodeSessionNotReady:
+	case apigen.ErrorCodeSessionBusy, apigen.ErrorCodeSessionNotReady, apigen.ErrorCodeSessionFailed:
 		return &AteSessionConflictError{Message: failure.Error.Message}
 	case apigen.ErrorCodeInvalidRequest:
 		return ErrAteInvalidQuery
 	}
 	switch resp.StatusCode {
-	case http.StatusTooManyRequests:
+	case http.StatusTooManyRequests, http.StatusServiceUnavailable:
 		wait, err := strconv.Atoi(resp.Header.Get("Retry-After"))
 		if err != nil || wait < 1 {
 			wait = 1
 		}
-		return &AteBusyError{RetryAfter: wait}
+		busy := &AteBusyError{RetryAfter: wait}
+		if resp.StatusCode == http.StatusServiceUnavailable {
+			// A 503 without a message is the cluster gateway having no agent for the plane.
+			busy.Message = failure.Error.Message
+			if busy.Message == "" {
+				busy.Message = "The environment's data plane is not connected. Try again shortly"
+			}
+		}
+		return busy
 	case http.StatusGatewayTimeout:
 		return ErrAteTimeout
 	}

@@ -17,6 +17,11 @@ info:
     `X-Session-Id` header and is passed to that session's sandbox unchanged, whatever its path,
     method or protocol. A request without the header is answered 400 with `SESSION_REQUIRED`.
 
+    When Agent Substrate cannot wake the sandbox for such a request, its router answers 503 with
+    a plain-text reason: no worker has room, the sandbox is still waking, or it has crashed.
+    Wait before sending the request again. The router answers 504 when a response takes longer
+    than its route timeout, and the agent may still be working on that request.
+
     Only components and agents in the agent's own project environment are admitted. To start or
     manage a session, a component sends a Kubernetes ServiceAccount token as a Bearer token. The
     token must have been issued to the component's pod for the gateway's audience. On calls to a
@@ -303,16 +308,23 @@ components:
             $ref: '#/components/schemas/Error'
     Conflict:
       description: |
-        Another operation is in progress on the session (`SESSION_BUSY`), or the session is not in
-        the Ready state (`SESSION_NOT_READY`).
+        Another operation is in progress on the session (`SESSION_BUSY`), the session is not in
+        the Ready state (`SESSION_NOT_READY`), or its sandbox cannot be woken because it crashed or
+        is larger than every worker (`SESSION_FAILED`).
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
     Unavailable:
       description: |
-        The agent has no revision ready for sessions (`AGENT_NOT_READY`), or the gateway is not
-        ready (`UNAVAILABLE`).
+        The agent has no revision ready for sessions (`AGENT_NOT_READY`). Or the gateway is not
+        ready, no worker has room for the session, or Agent Substrate did not answer
+        (`UNAVAILABLE`). Try again after the wait in `Retry-After`.
+      headers:
+        Retry-After:
+          description: Seconds to wait before trying again
+          schema:
+            type: integer
       content:
         application/json:
           schema:

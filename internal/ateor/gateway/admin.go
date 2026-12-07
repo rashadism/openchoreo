@@ -248,7 +248,7 @@ func (g *Gateway) AdminHandler(auth *AdminAuth) http.Handler {
 }
 
 func (g *Gateway) tooMany(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Retry-After", "2")
+	w.Header().Set("Retry-After", retryAfter)
 	g.fail(w, r, errTooMany)
 }
 

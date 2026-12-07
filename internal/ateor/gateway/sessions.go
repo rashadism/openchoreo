@@ -215,6 +215,26 @@ func (g *Gateway) claimOwner() string {
 
 var errBusy = &apiError{http.StatusConflict, apigen.ErrorCodeSessionBusy, "Another operation is in progress on the session. Try again."}
 
+var (
+	errNoRoom    = &apiError{http.StatusServiceUnavailable, apigen.ErrorCodeUnavailable, "No worker has room for the session right now. Try again."}
+	errSubstrate = &apiError{http.StatusServiceUnavailable, apigen.ErrorCodeUnavailable, "Agent Substrate did not answer. Try again."}
+	errNoWake    = &apiError{http.StatusConflict, apigen.ErrorCodeSessionFailed,
+		"The session's sandbox crashed or is larger than every worker, so it cannot be woken."}
+)
+
+// actorError names the Substrate failures a caller can act on. The rest stay internal errors.
+func actorError(err error) error {
+	switch {
+	case substrate.IsContended(err):
+		return errBusy
+	case substrate.IsNoRoom(err):
+		return errNoRoom
+	case substrate.IsUnavailable(err):
+		return errSubstrate
+	}
+	return err
+}
+
 func notReady(session *store.Session) *apiError {
 	return &apiError{http.StatusConflict, apigen.ErrorCodeSessionNotReady, "The session is " + string(session.State) + "."}
 }
@@ -267,7 +287,7 @@ func (g *Gateway) suspend(ctx context.Context, id, atespace string, idleSince *t
 		return nil, notReady(gone)
 	}
 	if err != nil {
-		return nil, err
+		return nil, actorError(err)
 	}
 	g.activity.forget(id)
 	return actor, g.store.SetAwake(ctx, id, false)
@@ -303,7 +323,11 @@ func (g *Gateway) wakeSession(w http.ResponseWriter, r *http.Request, session *s
 		return
 	}
 	if err != nil {
-		g.fail(w, r, err)
+		g.log.Warn("Session could not be woken", "session", session.ID, "error", err)
+		if substrate.IsRefused(err) {
+			err = errNoWake
+		}
+		g.fail(w, r, actorError(err))
 		return
 	}
 	if err := g.store.SetAwake(ctx, session.ID, true); err != nil {

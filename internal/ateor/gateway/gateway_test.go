@@ -181,10 +181,11 @@ func (f *fakeStore) IdleSessions(context.Context, int) ([]*store.IdleSession, er
 func (f *fakeStore) Ping(context.Context) error { return nil }
 
 type fakeSubstrate struct {
-	mu       sync.Mutex
-	actors   map[string]string
-	policies map[string][]*ateapi.EgressRule
-	failRule bool
+	mu        sync.Mutex
+	actors    map[string]string
+	policies  map[string][]*ateapi.EgressRule
+	failRule  bool
+	resumeErr error
 }
 
 func (f *fakeSubstrate) GetActor(_ context.Context, atespace, name string) (*ateapi.Actor, error) {
@@ -215,6 +216,9 @@ func (f *fakeSubstrate) SuspendActor(ctx context.Context, atespace, name string)
 }
 
 func (f *fakeSubstrate) ResumeActor(ctx context.Context, atespace, name string) (*ateapi.Actor, error) {
+	if f.resumeErr != nil {
+		return nil, f.resumeErr
+	}
 	return f.GetActor(ctx, atespace, name)
 }
 
@@ -585,6 +589,36 @@ func TestARequestIDStartsANewSessionOnceItsSessionEnds(t *testing.T) {
 	rec = h.do(http.MethodGet, agentHost, "/_ate/v1alpha1/sessions/"+second, "10.0.0.5", nil, "")
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.NotEqual(t, second, h.createSession(t, "user-1"), "a lost session does not hold its request ID")
+}
+
+func TestWakeErrorsSayWhetherToTryAgain(t *testing.T) {
+	h := newHarness(t)
+	id := h.createSession(t, "user-1")
+	tests := []struct {
+		name   string
+		from   codes.Code
+		status int
+		code   apigen.ErrorCode
+		retry  bool
+	}{
+		{"no worker has room", codes.ResourceExhausted, http.StatusServiceUnavailable, apigen.ErrorCodeUnavailable, true},
+		{"Substrate does not answer", codes.Unavailable, http.StatusServiceUnavailable, apigen.ErrorCodeUnavailable, true},
+		{"another operation holds the actor", codes.Aborted, http.StatusConflict, apigen.ErrorCodeSessionBusy, false},
+		{"the actor crashed or is too large", codes.FailedPrecondition, http.StatusConflict, apigen.ErrorCodeSessionFailed, false},
+		{"anything else", codes.Internal, http.StatusInternalServerError, apigen.ErrorCodeInternal, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h.substrate.resumeErr = status.Error(tt.from, "from substrate")
+			rec := h.do(http.MethodPost, agentHost, "/_ate/v1alpha1/sessions/"+id+"/wake", "10.0.0.5", nil, "")
+			assert.Equal(t, tt.status, rec.Code)
+			var out apigen.Error
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
+			assert.Equal(t, tt.code, out.Error.Code)
+			assert.Equal(t, tt.retry, rec.Header().Get("Retry-After") != "")
+			assert.NotContains(t, rec.Body.String(), "from substrate")
+		})
+	}
 }
 
 func TestServiceHost(t *testing.T) {

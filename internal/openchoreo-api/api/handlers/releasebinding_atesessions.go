@@ -64,7 +64,11 @@ func (h *Handler) ateSessionFailure(err error) ateSessionFailure {
 	case errors.Is(err, k8sresourcessvc.ErrAteTimeout):
 		return ateSessionFailure{status: http.StatusGatewayTimeout, message: ateTimeoutMessage}
 	case errors.As(err, &overloaded):
-		return ateSessionFailure{status: http.StatusTooManyRequests, message: ateBusyMessage, retryAfter: overloaded.RetryAfter}
+		message := ateBusyMessage
+		if overloaded.Message != "" {
+			message = overloaded.Message
+		}
+		return ateSessionFailure{status: http.StatusTooManyRequests, message: message, retryAfter: overloaded.RetryAfter}
 	case errors.Is(err, k8sresourcessvc.ErrAteSessionNotFound):
 		return ateSessionFailure{status: http.StatusNotFound, resource: "Session"}
 	case errors.As(err, &busy):

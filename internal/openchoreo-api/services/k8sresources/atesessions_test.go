@@ -131,6 +131,25 @@ func TestAteSessions(t *testing.T) {
 					require.ErrorAs(t, err, &busy)
 					assert.Equal(t, 2, busy.RetryAfter)
 				}},
+			{"no worker has room", http.StatusServiceUnavailable, `{"error":{"code":"UNAVAILABLE","message":"No worker has room."}}`,
+				func(t *testing.T, err error) {
+					var busy *AteBusyError
+					require.ErrorAs(t, err, &busy)
+					assert.Equal(t, "No worker has room.", busy.Message)
+					assert.Equal(t, 2, busy.RetryAfter)
+				}},
+			{"a data plane that is not connected", http.StatusServiceUnavailable, "no agent available\n",
+				func(t *testing.T, err error) {
+					var busy *AteBusyError
+					require.ErrorAs(t, err, &busy)
+					assert.Contains(t, busy.Message, "not connected")
+				}},
+			{"a sandbox that cannot be woken", http.StatusConflict, `{"error":{"code":"SESSION_FAILED","message":"It crashed."}}`,
+				func(t *testing.T, err error) {
+					var conflict *AteSessionConflictError
+					require.ErrorAs(t, err, &conflict)
+					assert.Equal(t, "It crashed.", conflict.Message)
+				}},
 			{"a tunnel that timed out", http.StatusGatewayTimeout, ``,
 				func(t *testing.T, err error) { assert.ErrorIs(t, err, ErrAteTimeout) }},
 			{"a data plane without the chart", http.StatusNotFound, ``,
@@ -143,7 +162,7 @@ func TestAteSessions(t *testing.T) {
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				svc := ateService(t, "ate", func(w http.ResponseWriter, _ *http.Request) {
-					if tt.status == http.StatusTooManyRequests {
+					if tt.status == http.StatusTooManyRequests || tt.name == "no worker has room" {
 						w.Header().Set("Retry-After", "2")
 					}
 					w.WriteHeader(tt.status)

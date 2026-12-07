@@ -47,10 +47,12 @@ type AteSessionConflictError struct {
 
 func (e *AteSessionConflictError) Error() string { return e.Message }
 
-// AteBusyError means the data plane is handling too many session calls.
+// AteBusyError means the data plane cannot take the call right now and the caller should try again.
 type AteBusyError struct {
 	// RetryAfter is how many seconds the data plane asks the caller to wait.
 	RetryAfter int
+	// Message is the data plane's reason, when it gave one.
+	Message string
 }
 
 func (e *AteBusyError) Error() string { return "the data plane is busy" }

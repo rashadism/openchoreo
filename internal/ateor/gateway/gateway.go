@@ -155,6 +155,9 @@ func (c *caller) String() string {
 	return "pod:" + c.namespace + "/" + c.pod
 }
 
+// retryAfter is the wait, in seconds, asked of a caller that is told to try again.
+const retryAfter = "2"
+
 type apiError struct {
 	status  int
 	code    apigen.ErrorCode
@@ -314,6 +317,9 @@ func (g *Gateway) fail(w http.ResponseWriter, r *http.Request, err error) {
 	if !errors.As(err, &api) {
 		g.log.Error("Request failed", "error", err, "path", r.URL.Path)
 		api = &apiError{http.StatusInternalServerError, apigen.ErrorCodeInternal, "The gateway could not handle the request."}
+	}
+	if api.status == http.StatusServiceUnavailable {
+		w.Header().Set("Retry-After", retryAfter)
 	}
 	var body apigen.Error
 	body.Error.Code, body.Error.Message = api.code, api.message
