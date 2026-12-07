@@ -17,9 +17,13 @@ info:
     `X-Session-Id` header and is passed to that session's sandbox unchanged, whatever its path,
     method or protocol. A request without the header is answered 400 with `SESSION_REQUIRED`.
 
-    Only components and agents in the agent's own project environment are admitted. A component
-    is known by where it calls from and sends no credential. An agent sends the `X-Actor-Token`
-    header.
+    Only components and agents in the agent's own project environment are admitted. To start or
+    manage a session, a component sends a Kubernetes ServiceAccount token as a Bearer token. The
+    token must have been issued to the component's pod for the gateway's audience. On calls to a
+    session a component sends no credential and is known by where it calls from. An agent sends
+    the `X-Actor-Token` header in both cases.
+
+    A session can be suspended or deleted only by the caller that started it.
 
     The API is `v1alpha1` and may change in incompatible ways.
   version: 0.1.0
@@ -36,6 +40,10 @@ servers:
       agent:
         default: agent
 
+security:
+  - ComponentToken: []
+  - ActorToken: []
+
 tags:
   - name: Sessions
     description: Sessions of the agent at this address
@@ -49,10 +57,8 @@ paths:
       operationId: createSession
       summary: Start a session
       description: |
-        Starts a session and its sandbox. The call is safe to repeat: the same `requestId` on the
-        same agent returns the session the first call made.
-      parameters:
-        - $ref: '#/components/parameters/ActorToken'
+        Starts a session and its sandbox. The call is safe to repeat: the same `requestId` from
+        the same caller on the same agent returns the session the first call made.
       requestBody:
         required: true
         content:
@@ -92,7 +98,6 @@ paths:
   /_ate/v1alpha1/sessions/{sessionId}:
     parameters:
       - $ref: '#/components/parameters/SessionId'
-      - $ref: '#/components/parameters/ActorToken'
     get:
       tags: [Sessions]
       operationId: getSession
@@ -117,7 +122,9 @@ paths:
       tags: [Sessions]
       operationId: deleteSession
       summary: Delete a session
-      description: Deletes the session, its sandbox and the state saved for it. This cannot be undone.
+      description: |
+        Deletes the session, its sandbox and the state saved for it. This cannot be undone. Only
+        the caller that started the session can delete it.
       responses:
         '204':
           description: The session was deleted
@@ -135,14 +142,14 @@ paths:
   /_ate/v1alpha1/sessions/{sessionId}/suspend:
     parameters:
       - $ref: '#/components/parameters/SessionId'
-      - $ref: '#/components/parameters/ActorToken'
     post:
       tags: [Sessions]
       operationId: suspendSession
       summary: Suspend a session
       description: |
         Saves the sandbox's state and frees it now, without waiting for the session to go idle.
-        The next call to the session wakes it.
+        The next call to the session wakes it. Only the caller that started the session can
+        suspend it.
       responses:
         '200':
           description: The session was suspended
@@ -164,7 +171,6 @@ paths:
   /_ate/v1alpha1/sessions/{sessionId}/wake:
     parameters:
       - $ref: '#/components/parameters/SessionId'
-      - $ref: '#/components/parameters/ActorToken'
     post:
       tags: [Sessions]
       operationId: wakeSession
@@ -205,13 +211,8 @@ paths:
           variables:
             namespace:
               default: openchoreo-agent-substrate
-      parameters:
-        - name: X-Actor-Token
-          in: header
-          required: true
-          description: Any value. Agent Substrate replaces it with a token that identifies the calling session.
-          schema:
-            type: string
+      security:
+        - ActorToken: []
       responses:
         '202':
           description: The session will be suspended
@@ -233,6 +234,21 @@ paths:
                 $ref: '#/components/schemas/Error'
 
 components:
+  securitySchemes:
+    ComponentToken:
+      type: http
+      scheme: bearer
+      description: |
+        Sent by a component. A Kubernetes ServiceAccount token issued to the component's pod for
+        the gateway's audience. Kubernetes renews the token's file, so read it again for each call.
+    ActorToken:
+      type: apiKey
+      in: header
+      name: X-Actor-Token
+      description: |
+        Sent by an agent, with any value. Agent Substrate replaces the value with a token that
+        identifies the calling session.
+
   parameters:
     SessionId:
       name: sessionId
@@ -242,15 +258,6 @@ components:
       schema:
         type: string
         format: uuid
-    ActorToken:
-      name: X-Actor-Token
-      in: header
-      required: false
-      description: |
-        Sent by an agent that calls another agent, with any value. Agent Substrate replaces the
-        value with a token that identifies the calling session. A component does not send it.
-      schema:
-        type: string
     SessionIdHeader:
       name: X-Session-Id
       in: header
@@ -270,13 +277,17 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
     Unauthorized:
-      description: An agent called without the `X-Actor-Token` header (`ACTOR_TOKEN_REQUIRED`)
+      description: |
+        The call carries no token the gateway accepts (`UNAUTHORIZED`), or an agent's call lacks
+        a valid `X-Actor-Token` header (`ACTOR_TOKEN_REQUIRED`).
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
     Forbidden:
-      description: The caller could not be identified (`CALLER_UNKNOWN`)
+      description: |
+        The caller did not start the session it tried to suspend or delete (`FORBIDDEN`), or a call
+        to a session came from an address the gateway does not know (`CALLER_UNKNOWN`).
       content:
         application/json:
           schema:
@@ -315,8 +326,8 @@ components:
           type: string
           pattern: '^[A-Za-z0-9._:-]{1,128}$'
           description: |
-            Chosen by the caller and unique per agent. Sending it again returns the session the
-            first call made, so a create can be retried.
+            Chosen by the caller. Sending it again returns the session that caller's first call
+            made, so a create can be retried.
           example: user-42
 
     Session:
@@ -379,6 +390,7 @@ components:
         - ACTOR_TOKEN_REQUIRED
         - UNAUTHORIZED
         - CALLER_UNKNOWN
+        - FORBIDDEN
         - AGENT_NOT_FOUND
         - SESSION_NOT_FOUND
         - NOT_FOUND
@@ -397,6 +409,7 @@ components:
         - ActorTokenRequired
         - Unauthorized
         - CallerUnknown
+        - Forbidden
         - AgentNotFound
         - SessionNotFound
         - NotFound

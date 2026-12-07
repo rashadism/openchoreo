@@ -7,7 +7,7 @@ metadata:
     {{- include "ateor.labels" . | nindent 4 }}
     app.kubernetes.io/component: gateway
 ---
-# The gateway identifies a caller by finding the pod its address belongs to.
+# The gateway identifies a caller by its pod, found by address or by the name in its token.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -17,13 +17,11 @@ metadata:
 rules:
 - apiGroups: [""]
   resources: ["pods"]
-  verbs: ["list", "watch"]
-{{- if .Values.management.enabled }}
-# To check the cluster agent's token on the management endpoints.
+  verbs: ["get", "list", "watch"]
+# To check a component's token on the session API and the cluster agent's on the management endpoints.
 - apiGroups: ["authentication.k8s.io"]
   resources: ["tokenreviews"]
   verbs: ["create"]
-{{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding

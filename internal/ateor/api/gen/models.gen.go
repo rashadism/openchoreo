@@ -9,12 +9,18 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
+const (
+	ActorTokenScopes     = "ActorToken.Scopes"
+	ComponentTokenScopes = "ComponentToken.Scopes"
+)
+
 // Defines values for ErrorCode.
 const (
 	ErrorCodeActorTokenRequired ErrorCode = "ACTOR_TOKEN_REQUIRED"
 	ErrorCodeAgentNotFound      ErrorCode = "AGENT_NOT_FOUND"
 	ErrorCodeAgentNotReady      ErrorCode = "AGENT_NOT_READY"
 	ErrorCodeCallerUnknown      ErrorCode = "CALLER_UNKNOWN"
+	ErrorCodeForbidden          ErrorCode = "FORBIDDEN"
 	ErrorCodeInternal           ErrorCode = "INTERNAL"
 	ErrorCodeInvalidRequest     ErrorCode = "INVALID_REQUEST"
 	ErrorCodeMethodNotAllowed   ErrorCode = "METHOD_NOT_ALLOWED"
@@ -42,8 +48,8 @@ const (
 
 // CreateSessionRequest defines model for CreateSessionRequest.
 type CreateSessionRequest struct {
-	// RequestId Chosen by the caller and unique per agent. Sending it again returns the session the
-	// first call made, so a create can be retried.
+	// RequestId Chosen by the caller. Sending it again returns the session that caller's first call
+	// made, so a create can be retried.
 	RequestId string `json:"requestId"`
 }
 
@@ -89,9 +95,6 @@ type Session struct {
 // `Lost` sessions are over: the sandbox could not be set up, or is gone.
 type SessionState string
 
-// ActorToken defines model for ActorToken.
-type ActorToken = string
-
 // SessionId defines model for SessionId.
 type SessionId = openapi_types.UUID
 
@@ -115,47 +118,6 @@ type Unauthorized = Error
 
 // Unavailable defines model for Unavailable.
 type Unavailable = Error
-
-// SuspendOwnSessionParams defines parameters for SuspendOwnSession.
-type SuspendOwnSessionParams struct {
-	// XActorToken Any value. Agent Substrate replaces it with a token that identifies the calling session.
-	XActorToken string `json:"X-Actor-Token"`
-}
-
-// CreateSessionParams defines parameters for CreateSession.
-type CreateSessionParams struct {
-	// XActorToken Sent by an agent that calls another agent, with any value. Agent Substrate replaces the
-	// value with a token that identifies the calling session. A component does not send it.
-	XActorToken *ActorToken `json:"X-Actor-Token,omitempty"`
-}
-
-// DeleteSessionParams defines parameters for DeleteSession.
-type DeleteSessionParams struct {
-	// XActorToken Sent by an agent that calls another agent, with any value. Agent Substrate replaces the
-	// value with a token that identifies the calling session. A component does not send it.
-	XActorToken *ActorToken `json:"X-Actor-Token,omitempty"`
-}
-
-// GetSessionParams defines parameters for GetSession.
-type GetSessionParams struct {
-	// XActorToken Sent by an agent that calls another agent, with any value. Agent Substrate replaces the
-	// value with a token that identifies the calling session. A component does not send it.
-	XActorToken *ActorToken `json:"X-Actor-Token,omitempty"`
-}
-
-// SuspendSessionParams defines parameters for SuspendSession.
-type SuspendSessionParams struct {
-	// XActorToken Sent by an agent that calls another agent, with any value. Agent Substrate replaces the
-	// value with a token that identifies the calling session. A component does not send it.
-	XActorToken *ActorToken `json:"X-Actor-Token,omitempty"`
-}
-
-// WakeSessionParams defines parameters for WakeSession.
-type WakeSessionParams struct {
-	// XActorToken Sent by an agent that calls another agent, with any value. Agent Substrate replaces the
-	// value with a token that identifies the calling session. A component does not send it.
-	XActorToken *ActorToken `json:"X-Actor-Token,omitempty"`
-}
 
 // CreateSessionJSONRequestBody defines body for CreateSession for application/json ContentType.
 type CreateSessionJSONRequestBody = CreateSessionRequest

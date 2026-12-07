@@ -73,6 +73,11 @@ func (g *Gateway) serveAPI(w http.ResponseWriter, r *http.Request, agent *store.
 	if len(parts) == 3 {
 		action = parts[2]
 	}
+	changes := (action == "" && r.Method == http.MethodDelete) || (action == "suspend" && r.Method == http.MethodPost)
+	if changes && session.Creator != from.String() {
+		g.fail(w, r, errNotCreator)
+		return
+	}
 	switch {
 	case action == "" && r.Method == http.MethodGet:
 		g.getSession(w, r, session)

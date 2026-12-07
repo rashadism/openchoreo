@@ -41,6 +41,7 @@ spec:
         - --self-host={{ include "ateor.gateway.host" . }}
         - --cluster-domain={{ .Values.kubernetesClusterDomain }}
         - --replica-id=$(POD_NAME)
+        - {{ printf "--component-audience=%s" .Values.componentToken.audience | quote }}
         {{- if .Values.management.enabled }}
         - {{ printf "--admin-audience=%s" .Values.management.tokenAudience | quote }}
         - {{ printf "--admin-user=system:serviceaccount:%s:%s" .Values.clusterAgent.serviceAccount.namespace .Values.clusterAgent.serviceAccount.name | quote }}

@@ -4,3 +4,6 @@
 {{- if not (.Capabilities.APIVersions.Has "ate.dev/v1/WorkerPool") }}
 {{- fail "Agent Substrate is not installed in this cluster: the ate.dev/v1 WorkerPool resource is missing. Install Agent Substrate first." }}
 {{- end }}
+{{- if eq .Values.componentToken.audience .Values.management.tokenAudience }}
+{{- fail "componentToken.audience must differ from management.tokenAudience, or a component's token would open the management endpoints." }}
+{{- end }}

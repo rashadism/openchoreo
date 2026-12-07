@@ -181,6 +181,34 @@ management:
 
 # @schema
 # type: object
+# description: The ServiceAccount token a component starts and manages sessions with. An admission policy adds it to every component pod in a namespace that carries the ate.openchoreo.dev/atespace label.
+# additionalProperties: false
+# @schema
+componentToken:
+  # @schema
+  # type: string
+  # description: Audience the token is issued for
+  # default: ateor-gateway/component
+  # minLength: 1
+  # @schema
+  audience: ateor-gateway/component
+  # @schema
+  # type: string
+  # description: Directory in each container that holds the token file, named token
+  # default: /var/run/secrets/ate.openchoreo.dev
+  # minLength: 1
+  # @schema
+  mountPath: /var/run/secrets/ate.openchoreo.dev
+  # @schema
+  # type: string
+  # description: Environment variable set in each container to the path of the token file
+  # default: ATE_TOKEN_FILE
+  # minLength: 1
+  # @schema
+  envVar: ATE_TOKEN_FILE
+
+# @schema
+# type: object
 # description: The data plane's cluster agent, which applies AteTemplates and worker pools
 # additionalProperties: false
 # @schema

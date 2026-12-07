@@ -34,14 +34,15 @@ import (
 const postgresDSNEnv = "ATEOR_POSTGRES_DSN"
 
 type options struct {
-	listen, health string
-	admin          string
-	adminAudience  string
-	adminUser      string
-	api            substrate.Config
-	router, issuer string
-	egressSelector string
-	cfg            gateway.Config
+	listen, health    string
+	admin             string
+	adminAudience     string
+	adminUser         string
+	componentAudience string
+	api               substrate.Config
+	router, issuer    string
+	egressSelector    string
+	cfg               gateway.Config
 }
 
 func main() {
@@ -54,6 +55,8 @@ func main() {
 	flag.StringVar(&o.adminUser, "admin-user", "",
 		"The one identity admitted to the management endpoints, as in system:serviceaccount:<namespace>:<name>. "+
 			"They are not served when empty.")
+	flag.StringVar(&o.componentAudience, "component-audience", "ateor-gateway/component",
+		"Audience a component's ServiceAccount token must be issued for to start and manage sessions.")
 	flag.StringVar(&o.api.Endpoint, "substrate-api", "api.ate-system.svc:443", "Address of Agent Substrate's API.")
 	flag.StringVar(&o.api.CAFile, "substrate-ca-file", "", "CA bundle Agent Substrate's certificates are checked against.")
 	flag.StringVar(&o.api.ClientCertFile, "substrate-client-cert-file", "",
@@ -130,11 +133,17 @@ func run(o options, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	// The client's default of 5 calls a second is too few when many components sign in after a restart.
+	kubeConfig.QPS, kubeConfig.Burst = 50, 100
 	kube, err := kubernetes.NewForConfig(kubeConfig)
 	if err != nil {
 		return err
 	}
 	pods, err := gateway.NewPods(kube)
+	if err != nil {
+		return err
+	}
+	callerTokens, err := gateway.NewCallerTokens(kube.AuthenticationV1().TokenReviews(), pods, o.componentAudience, logger)
 	if err != nil {
 		return err
 	}
@@ -160,7 +169,7 @@ func run(o options, logger *slog.Logger) error {
 		},
 	})
 
-	gw := gateway.New(o.cfg, db, ate, pods, tokens, routerTransport(routerTLS, true), routerTransport(routerTLS, false), logger)
+	gw := gateway.New(o.cfg, db, ate, pods, callerTokens, tokens, routerTransport(routerTLS, true), routerTransport(routerTLS, false), logger)
 	go gw.Run(ctx)
 
 	protocols := new(http.Protocols)

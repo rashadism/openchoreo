@@ -126,6 +126,11 @@ func TestCreateSessionIsIdempotent(t *testing.T) {
 	assert.Equal(t, SessionReady, session.State)
 	assert.False(t, session.Claimed)
 
+	other, isNew, err := s.CreateSession(ctx, a.UID, "component:cart", "req-1", "replica-1", time.Minute)
+	require.NoError(t, err)
+	assert.True(t, isNew, "a request ID belongs to its creator")
+	assert.NotEqual(t, session.ID, other.ID)
+
 	_, err = s.Session(ctx, "not-a-uuid")
 	assert.ErrorIs(t, err, ErrNotFound)
 }

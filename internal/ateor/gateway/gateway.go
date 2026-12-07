@@ -21,7 +21,6 @@ import (
 
 	apigen "github.com/openchoreo/openchoreo/internal/ateor/api/gen"
 	"github.com/openchoreo/openchoreo/internal/ateor/store"
-	"github.com/openchoreo/openchoreo/internal/labels"
 )
 
 const (
@@ -91,11 +90,16 @@ type PodLookup interface {
 	Synced() bool
 }
 
+type CallerAuth interface {
+	Identify(ctx context.Context, token string) (*Pod, error)
+}
+
 type Gateway struct {
 	cfg       Config
 	store     Store
 	substrate Substrate
 	pods      PodLookup
+	callers   CallerAuth
 	tokens    *TokenVerifier
 	agents    agentCache
 	activity  *activity
@@ -113,13 +117,14 @@ const maxSelfSuspends = 64
 func noRedirects(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 
 // New takes transport for HTTP/2 to Substrate's router and upgradeTransport for HTTP/1.1.
-func New(cfg Config, st Store, ate Substrate, pods PodLookup, tokens *TokenVerifier,
+func New(cfg Config, st Store, ate Substrate, pods PodLookup, callers CallerAuth, tokens *TokenVerifier,
 	transport, upgradeTransport http.RoundTripper, logger *slog.Logger) *Gateway {
 	g := &Gateway{
 		cfg:          cfg,
 		store:        st,
 		substrate:    ate,
 		pods:         pods,
+		callers:      callers,
 		tokens:       tokens,
 		activity:     newActivity(),
 		router:       &http.Client{Transport: transport, CheckRedirect: noRedirects},
@@ -165,6 +170,9 @@ var (
 	errNoCaller  = &apiError{http.StatusForbidden, apigen.ErrorCodeCallerUnknown, "The caller could not be identified."}
 	errNoToken   = &apiError{http.StatusUnauthorized, apigen.ErrorCodeActorTokenRequired, "Send the " + ActorTokenHeader + " header on calls from an agent."}
 	errNoSession = &apiError{http.StatusNotFound, apigen.ErrorCodeSessionNotFound, "No such session for this agent."}
+	errNoBearer  = &apiError{http.StatusUnauthorized, apigen.ErrorCodeUnauthorized,
+		"Send a ServiceAccount token issued for this gateway as a Bearer token. An agent sends the " + ActorTokenHeader + " header instead."}
+	errNotCreator = &apiError{http.StatusForbidden, apigen.ErrorCodeForbidden, "Only the caller that started the session can suspend or delete it."}
 )
 
 func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -193,30 +201,24 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	g.forward(w, r, agent)
 }
 
-// identify uses the TCP peer address alone: no header can name a caller.
+// identify takes a component's token on the session API and its pod's address on calls to a session.
 func (g *Gateway) identify(r *http.Request) (from *caller, selfCall bool, err error) {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return nil, false, errNoCaller
-	}
-	addr, err := netip.ParseAddr(host)
-	if err != nil {
-		return nil, false, errNoCaller
-	}
-	pod, err := g.pods.Lookup(r.Context(), addr)
-	switch {
-	case errors.Is(err, errUnknownCaller):
-		return nil, false, errNoCaller
-	case err != nil:
-		g.log.Warn("Caller lookup failed", "error", err)
-		return nil, false, errNotReady
-	}
 	selfCall = hostOnly(r.Host) == g.cfg.SelfHost
-	if !g.cfg.Egress.matches(pod) {
-		if selfCall {
+	sessionAPI := !selfCall && strings.HasPrefix(r.URL.Path, apiPrefix)
+	pod, err := g.peer(r)
+	// An address nobody knows yet is no obstacle on the session API, where the token names the caller.
+	if err != nil && !(sessionAPI && errors.Is(err, errNoCaller)) {
+		return nil, false, err
+	}
+	if pod == nil || !g.cfg.Egress.matches(pod) {
+		switch {
+		case selfCall:
 			return nil, false, errNoAgent
+		case sessionAPI:
+			from, err = g.component(r)
+			return from, false, err
 		}
-		return &caller{namespace: pod.Namespace, pod: pod.Name, component: pod.Labels[labels.LabelKeyComponentUID]}, false, nil
+		return &caller{namespace: pod.Namespace, pod: pod.Name, component: pod.component()}, false, nil
 	}
 
 	token := r.Header.Get(ActorTokenHeader)
@@ -233,6 +235,43 @@ func (g *Gateway) identify(r *http.Request) (from *caller, selfCall bool, err er
 		return nil, false, errNoToken
 	}
 	return &caller{actor: actor}, selfCall, nil
+}
+
+func (g *Gateway) peer(r *http.Request) (*Pod, error) {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return nil, errNoCaller
+	}
+	addr, err := netip.ParseAddr(host)
+	if err != nil {
+		return nil, errNoCaller
+	}
+	pod, err := g.pods.Lookup(r.Context(), addr)
+	switch {
+	case errors.Is(err, errUnknownCaller):
+		return nil, errNoCaller
+	case err != nil:
+		g.log.Warn("Caller lookup failed", "error", err)
+		return nil, errNotReady
+	}
+	return pod, nil
+}
+
+func (g *Gateway) component(r *http.Request) (*caller, error) {
+	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !ok || token == "" {
+		return nil, errNoBearer
+	}
+	pod, err := g.callers.Identify(r.Context(), token)
+	var refused *apiError
+	switch {
+	case errors.As(err, &refused):
+		return nil, refused
+	case err != nil:
+		g.log.Warn("Caller token could not be checked", "error", err)
+		return nil, errNotReady
+	}
+	return &caller{namespace: pod.Namespace, pod: pod.Name, component: pod.component()}, nil
 }
 
 func hostOnly(host string) string {

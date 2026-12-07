@@ -82,9 +82,10 @@ CREATE TABLE IF NOT EXISTS ateor_sessions (
 	last_activity TIMESTAMPTZ NOT NULL DEFAULT now(),
 	busy_since    TIMESTAMPTZ,
 	created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
-	deleted_at    TIMESTAMPTZ,
-	UNIQUE (agent_uid, request_id)
+	deleted_at    TIMESTAMPTZ
 );
+ALTER TABLE ateor_sessions DROP CONSTRAINT IF EXISTS ateor_sessions_agent_uid_request_id_key;
+CREATE UNIQUE INDEX IF NOT EXISTS ateor_sessions_request ON ateor_sessions (agent_uid, creator, request_id);
 CREATE INDEX IF NOT EXISTS ateor_sessions_awake ON ateor_sessions (last_activity) WHERE awake AND state = 'Ready';
 CREATE INDEX IF NOT EXISTS ateor_sessions_agent ON ateor_sessions (agent_uid);
 CREATE INDEX IF NOT EXISTS ateor_sessions_listing ON ateor_sessions (agent_uid, created_at DESC, id DESC)

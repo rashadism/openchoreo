@@ -50,6 +50,36 @@
       "title": "clusterAgent",
       "type": "object"
     },
+    "componentToken": {
+      "additionalProperties": false,
+      "description": "The ServiceAccount token a component starts and manages sessions with. An admission policy adds it to every component pod in a namespace that carries the ate.openchoreo.dev/atespace label.",
+      "properties": {
+        "audience": {
+          "default": "ateor-gateway/component",
+          "description": "Audience the token is issued for",
+          "minLength": 1,
+          "title": "audience",
+          "type": "string"
+        },
+        "envVar": {
+          "default": "ATE_TOKEN_FILE",
+          "description": "Environment variable set in each container to the path of the token file",
+          "minLength": 1,
+          "title": "envVar",
+          "type": "string"
+        },
+        "mountPath": {
+          "default": "/var/run/secrets/ate.openchoreo.dev",
+          "description": "Directory in each container that holds the token file, named token",
+          "minLength": 1,
+          "title": "mountPath",
+          "type": "string"
+        }
+      },
+      "required": [],
+      "title": "componentToken",
+      "type": "object"
+    },
     "controller": {
       "additionalProperties": false,
       "description": "ateor-controller turns AteTemplates into atespaces and actor templates",

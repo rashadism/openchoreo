@@ -14,11 +14,14 @@ import (
 	"golang.org/x/sync/singleflight"
 	"golang.org/x/time/rate"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	k8slabels "k8s.io/apimachinery/pkg/labels"
 	"k8s.io/client-go/informers"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/tools/cache"
+
+	"github.com/openchoreo/openchoreo/internal/labels"
 )
 
 const (
@@ -37,12 +40,21 @@ var (
 	errUnknownCaller = errors.New("caller address does not match exactly one running pod")
 )
 
-// Pod is what the gateway knows about the pod behind a caller's address.
+// Pod is what the gateway knows about a caller's pod.
 type Pod struct {
 	Namespace      string
 	Name           string
+	UID            string
 	ServiceAccount string
 	Labels         map[string]string
+}
+
+// component reads either label, since a release line's pods carry their own.
+func (p *Pod) component() string {
+	if uid := p.Labels[labels.LabelKeyComponentUID]; uid != "" {
+		return uid
+	}
+	return p.Labels[labels.LabelKeyReleaseLineComponentUID]
 }
 
 // Pods resolves a peer address to its pod. An address proves only the caller's network position.
@@ -193,8 +205,30 @@ func (p *Pods) lookupLive(ctx context.Context, addr netip.Addr) (*Pod, error) {
 	return found.(*Pod), nil
 }
 
+func (p *Pods) ByName(ctx context.Context, namespace, name, uid string) (*Pod, error) {
+	if obj, ok, err := p.informer.GetIndexer().GetByKey(namespace + "/" + name); err == nil && ok {
+		if pod := obj.(*corev1.Pod); string(pod.UID) == uid {
+			return podOf(pod), nil
+		}
+	}
+	if !p.limiter.Allow() {
+		return nil, errors.New("too many pod lookups are in progress")
+	}
+	ctx, cancel := context.WithTimeout(ctx, liveLookupTimeout)
+	defer cancel()
+	pod, err := p.client.CoreV1().Pods(namespace).Get(ctx, name, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) || (err == nil && string(pod.UID) != uid) {
+		return nil, errUnknownCaller
+	}
+	if err != nil {
+		return nil, fmt.Errorf("look up caller pod: %w", err)
+	}
+	return podOf(pod), nil
+}
+
 func podOf(pod *corev1.Pod) *Pod {
-	return &Pod{Namespace: pod.Namespace, Name: pod.Name, ServiceAccount: pod.Spec.ServiceAccountName, Labels: pod.Labels}
+	return &Pod{Namespace: pod.Namespace, Name: pod.Name, UID: string(pod.UID),
+		ServiceAccount: pod.Spec.ServiceAccountName, Labels: pod.Labels}
 }
 
 // EgressGateway says which pods are Substrate's egress gateway, whose calls come from actors.

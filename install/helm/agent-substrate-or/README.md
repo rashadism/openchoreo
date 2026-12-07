@@ -68,7 +68,7 @@ The project type and the agent component type are control plane resources, so th
 kubectl apply -f samples/platform/
 ```
 
-- `ClusterProjectType/with-agents` gives each environment of a project a pool of Agent Substrate workers, in a namespace of its own, and lets agents call the project's components. Set `workerImage` to the worker image of your Agent Substrate install.
+- `ClusterProjectType/with-agents` gives each environment of a project a pool of Agent Substrate workers, in a namespace of its own, and lets agents call the project's components. Set `workerImage` to the worker image of your Agent Substrate install. It also puts the label `ate.openchoreo.dev/atespace` on the project's namespace. A project type of your own needs that label too, or its components get no token for `ateor-gateway`.
 - `ClusterComponentType/agent` renders an `AteTemplate` and a Service that is an alias of `ateor-gateway`. If you install the chart in another namespace, change the alias's `externalName` to match.
 - `ClusterAuthzRole/agent-session-viewer` and `agent-session-operator` hold the actions for managing sessions. Bind them to the people who operate agents.
 
@@ -113,13 +113,15 @@ The image must be pinned by digest. CPU, memory and durations are written as str
 
 A component that depends on an agent gets the agent's address the usual way, through `dependencies` on its Workload. Only components and agents of the same project environment can use it.
 
-A session is started with an explicit call. `requestId` is chosen by the caller, and sending the same one again returns the same session:
+To start or manage a session, a component sends a Kubernetes ServiceAccount token issued for `ateor-gateway`. The chart's admission policy mounts that token in the containers of every component pod of a project whose namespace has the `ate.openchoreo.dev/atespace` label, and sets `ATE_TOKEN_FILE` to its path. Init containers do not get it, and a container that already sets the variable keeps its own value. No ComponentType has to change. Kubernetes renews the file, so read it for each call. A pod that was already running when the chart was installed gets the token when it restarts. The audience, the mount path and the variable name are chart values under `componentToken`.
+
+A session is started with an explicit call. `requestId` is chosen by the caller, and the same caller sending the same one again gets the same session:
 
 ```bash
-curl -X POST -d '{"requestId": "user-42"}' $AGENT_URL/_ate/v1alpha1/sessions
+curl -X POST -H "Authorization: Bearer $(cat $ATE_TOKEN_FILE)" -d '{"requestId": "user-42"}' $AGENT_URL/_ate/v1alpha1/sessions
 ```
 
-Every other call names its session in the `X-Session-Id` header and goes to the session's sandbox, which is woken if it was asleep:
+Every other call names its session in the `X-Session-Id` header and goes to the session's sandbox, which is woken if it was asleep. These calls carry no token:
 
 ```bash
 curl -H "X-Session-Id: $SESSION" $AGENT_URL/anything
@@ -132,6 +134,8 @@ curl -H "X-Session-Id: $SESSION" $AGENT_URL/anything
 | `POST /_ate/v1alpha1/sessions/{id}/suspend` | Suspends it now |
 | `POST /_ate/v1alpha1/sessions/{id}/wake` | Wakes it now |
 | `DELETE /_ate/v1alpha1/sessions/{id}` | Deletes it with its saved state |
+
+Only the component that started a session can suspend or delete it here. Operators can do both through OpenChoreo's API, described under [Managing sessions](#managing-sessions).
 
 The full contract is in [`openapi/ateor-gateway-api.yaml`](../../../openapi/ateor-gateway-api.yaml), with the request and response shapes and the error codes. Use it to generate a client in your language. The API is `v1alpha1` and may still change.
 

@@ -48,6 +48,19 @@ func (f fakePods) Lookup(_ context.Context, addr netip.Addr) (*Pod, error) {
 
 func (fakePods) Synced() bool { return true }
 
+// fakeCallers knows the pod behind each ServiceAccount token.
+type fakeCallers map[string]*Pod
+
+func (f fakeCallers) Identify(_ context.Context, token string) (*Pod, error) {
+	if pod, ok := f[token]; ok {
+		return pod, nil
+	}
+	return nil, errBadCallerToken
+}
+
+// peerTokens is the token each component pod of the harness sends to the session API.
+var peerTokens = map[string]string{"10.0.0.5": "web-token", "10.0.0.6": "cart-token", "10.0.0.9": "teller-token"}
+
 type fakeStore struct {
 	mu       sync.Mutex
 	agents   map[string]*store.Agent
@@ -97,7 +110,7 @@ func (f *fakeStore) CreateSession(_ context.Context, agentUID, creator, requestI
 	_ time.Duration) (*store.Session, bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if id, ok := f.byReq[agentUID+"/"+requestID]; ok {
+	if id, ok := f.byReq[agentUID+"/"+creator+"/"+requestID]; ok {
 		return f.sessions[id], false, nil
 	}
 	var agent *store.Agent
@@ -113,7 +126,7 @@ func (f *fakeStore) CreateSession(_ context.Context, agentUID, creator, requestI
 		Namespace: agent.Namespace, Atespace: agent.Atespace, Creator: creator, RequestID: requestID,
 		State: store.SessionCreating}
 	f.sessions[s.ID] = s
-	f.byReq[agentUID+"/"+requestID] = s.ID
+	f.byReq[agentUID+"/"+creator+"/"+requestID] = s.ID
 	return s, true, nil
 }
 
@@ -248,6 +261,7 @@ func newHarness(t *testing.T) *harness {
 	ate := &fakeSubstrate{actors: map[string]string{}, policies: map[string][]*ateapi.EgressRule{}}
 	pods := fakePods{
 		"10.0.0.5": {Namespace: projectNS, Name: "web-1", Labels: map[string]string{"openchoreo.dev/component-uid": "web"}},
+		"10.0.0.6": {Namespace: projectNS, Name: "cart-1", Labels: map[string]string{"openchoreo.dev/release-line-component-uid": "cart"}},
 		"10.0.0.9": {Namespace: otherNS, Name: "teller-1"},
 		"10.0.0.2": {Namespace: "ate-system", Name: "atenet-egress-1", Labels: map[string]string{"app": "atenet-egress"}},
 		"10.0.0.7": {Namespace: "openchoreo-data-plane", Name: "cluster-agent-1", ServiceAccount: "cluster-agent-dataplane"},
@@ -259,7 +273,11 @@ func newHarness(t *testing.T) *harness {
 		Egress:   EgressGateway{Namespace: "ate-system", Selector: selector},
 		ClaimTTL: time.Minute, CreateTimeout: 5 * time.Second, SuspendTimeout: 5 * time.Second, SleepInterval: time.Hour,
 	}
-	gw := New(cfg, st, ate, pods, NewTokenVerifier("https://idp.invalid", http.DefaultClient),
+	callers := fakeCallers{}
+	for peer, token := range peerTokens {
+		callers[token] = pods[peer]
+	}
+	gw := New(cfg, st, ate, pods, callers, NewTokenVerifier("https://idp.invalid", http.DefaultClient),
 		http.DefaultTransport, http.DefaultTransport, slog.New(slog.DiscardHandler))
 	return &harness{pods: pods, gw: gw, store: st, substrate: ate, upstream: upstream}
 }
@@ -267,6 +285,9 @@ func newHarness(t *testing.T) *harness {
 func (h *harness) do(method, host, path, peer string, headers map[string]string, body string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, "http://"+host+path, strings.NewReader(body))
 	req.RemoteAddr = peer + ":40000"
+	if token, ok := peerTokens[peer]; ok && strings.HasPrefix(path, apiPrefix) {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
@@ -483,6 +504,71 @@ func TestDeleteSession(t *testing.T) {
 	assert.NotContains(t, h.substrate.actors, projectNS+"-aaaa/"+id)
 	after := h.do(http.MethodGet, agentHost, "/", "10.0.0.5", map[string]string{SessionHeader: id}, "")
 	assert.Equal(t, http.StatusNotFound, after.Code)
+}
+
+func TestSessionAPINeedsAComponentToken(t *testing.T) {
+	h := newHarness(t)
+	id := h.createSession(t, "user-1")
+	path := "/_ate/v1alpha1/sessions/" + id
+
+	for name, headers := range map[string]map[string]string{
+		"no token":             {"Authorization": ""},
+		"not a bearer token":   {"Authorization": "Basic d2ViOndlYg=="},
+		"a token nobody knows": {"Authorization": "Bearer forged"},
+		"an actor token from a pod that is not the egress gateway": {"Authorization": "", ActorTokenHeader: "any"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rec := h.do(http.MethodGet, agentHost, path, "10.0.0.5", headers, "")
+			assert.Equal(t, http.StatusUnauthorized, rec.Code)
+			assert.Contains(t, rec.Body.String(), "UNAUTHORIZED")
+		})
+	}
+
+	t.Run("an agent cannot use a component's token", func(t *testing.T) {
+		rec := h.do(http.MethodGet, agentHost, path, "10.0.0.2", map[string]string{"Authorization": "Bearer web-token"}, "")
+		assert.Equal(t, http.StatusUnauthorized, rec.Code)
+		assert.Contains(t, rec.Body.String(), "ACTOR_TOKEN_REQUIRED")
+	})
+
+	t.Run("the token names the caller, whatever its address", func(t *testing.T) {
+		rec := h.do(http.MethodGet, agentHost, path, "10.9.9.9", map[string]string{"Authorization": "Bearer web-token"}, "")
+		assert.Equal(t, http.StatusOK, rec.Code)
+		other := h.do(http.MethodGet, agentHost, path, "10.0.0.5", map[string]string{"Authorization": "Bearer teller-token"}, "")
+		assert.Equal(t, http.StatusNotFound, other.Code)
+		assert.Contains(t, other.Body.String(), "AGENT_NOT_FOUND")
+	})
+}
+
+func TestOnlyTheCreatorSuspendsOrDeletes(t *testing.T) {
+	h := newHarness(t)
+	id := h.createSession(t, "user-1")
+	path := "/_ate/v1alpha1/sessions/" + id
+
+	for _, rec := range []*httptest.ResponseRecorder{
+		h.do(http.MethodPost, agentHost, path+"/suspend", "10.0.0.6", nil, ""),
+		h.do(http.MethodDelete, agentHost, path, "10.0.0.6", nil, ""),
+	} {
+		assert.Equal(t, http.StatusForbidden, rec.Code)
+		assert.Contains(t, rec.Body.String(), "FORBIDDEN")
+	}
+	assert.Contains(t, h.substrate.actors, projectNS+"-aaaa/"+id)
+
+	assert.Equal(t, http.StatusOK, h.do(http.MethodGet, agentHost, path, "10.0.0.6", nil, "").Code)
+	assert.Equal(t, http.StatusOK, h.do(http.MethodGet, agentHost, "/", "10.0.0.6", map[string]string{SessionHeader: id}, "").Code)
+	assert.Equal(t, http.StatusOK, h.do(http.MethodPost, agentHost, path+"/suspend", "10.0.0.5", nil, "").Code)
+	assert.Equal(t, http.StatusNoContent, h.do(http.MethodDelete, agentHost, path, "10.0.0.5", nil, "").Code)
+}
+
+func TestARequestIDBelongsToItsCaller(t *testing.T) {
+	h := newHarness(t)
+	id := h.createSession(t, "user-1")
+
+	rec := h.do(http.MethodPost, agentHost, "/_ate/v1alpha1/sessions", "10.0.0.6", nil, `{"requestId":"user-1"}`)
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	var other apigen.Session
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &other))
+	assert.NotEqual(t, id, other.Id.String())
+	assert.Equal(t, "component:cart", h.store.sessions[other.Id.String()].Creator)
 }
 
 func TestServiceHost(t *testing.T) {
