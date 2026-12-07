@@ -63,11 +63,28 @@ func TestBuildActorTemplate(t *testing.T) {
 	assert.Equal(t, "hi", env["GREETING"])
 	assert.Equal(t, trustMount+"/"+trustFile, env["SSL_CERT_FILE"])
 	assert.LessOrEqual(t, len(c.GetEnv()), 32)
+}
 
-	obj.Spec.State.Level = atev1alpha1.StateLevelRootFS
-	tpl, err = buildActorTemplate(obj, "atespace-1")
-	require.NoError(t, err)
-	assert.Equal(t, ateapi.SnapshotFidelity_SNAPSHOT_FIDELITY_ROOTFS, tpl.GetSnapshotConfig().GetPreferredFidelity())
+func TestStateLevelSetsWhatASnapshotKeeps(t *testing.T) {
+	for level, want := range map[atev1alpha1.StateLevel]ateapi.SnapshotFidelity{
+		"":                           ateapi.SnapshotFidelity_SNAPSHOT_FIDELITY_VOLUMES,
+		atev1alpha1.StateLevelFiles:  ateapi.SnapshotFidelity_SNAPSHOT_FIDELITY_VOLUMES,
+		atev1alpha1.StateLevelRootFS: ateapi.SnapshotFidelity_SNAPSHOT_FIDELITY_ROOTFS,
+		atev1alpha1.StateLevelMemory: ateapi.SnapshotFidelity_SNAPSHOT_FIDELITY_MEMORY,
+	} {
+		t.Run(string(level), func(t *testing.T) {
+			obj := sampleTemplate()
+			obj.Spec.State.Level = level
+			tpl, err := buildActorTemplate(obj, "atespace-1")
+			require.NoError(t, err)
+
+			assert.Equal(t, want, tpl.GetSnapshotConfig().GetPreferredFidelity())
+			assert.Equal(t, ateapi.GoldenSnapshotMode_GOLDEN_SNAPSHOT_MODE_ENABLED,
+				tpl.GetSnapshotConfig().GetGoldenSnapshotConfig().GetMode())
+			assert.Equal(t, "/workspace", tpl.GetContainers()[0].GetVolumeMounts()[0].GetMountPath(),
+				"a memory restore can fall back to a new process, which has only its files")
+		})
+	}
 }
 
 func TestBuildActorTemplateRejectsPlatformEnv(t *testing.T) {
@@ -106,6 +123,8 @@ func TestRevisionChangesWithTheSpec(t *testing.T) {
 		"sleep":   func(o *atev1alpha1.AteTemplate) { o.Spec.Sleep.IdleAfter = "1m" },
 		"memory":  func(o *atev1alpha1.AteTemplate) { o.Spec.Resources.Memory = "512Mi" },
 		"state":   func(o *atev1alpha1.AteTemplate) { o.Spec.State.Path = "/data" },
+		"rootfs":  func(o *atev1alpha1.AteTemplate) { o.Spec.State.Level = atev1alpha1.StateLevelRootFS },
+		"level":   func(o *atev1alpha1.AteTemplate) { o.Spec.State.Level = atev1alpha1.StateLevelMemory },
 		"command": func(o *atev1alpha1.AteTemplate) { o.Spec.Command = []string{"/bin/agent"} },
 	}
 	seen := map[string]string{base: "base"}

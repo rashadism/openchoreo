@@ -225,6 +225,7 @@ spec:
                     enum:
                     - files
                     - rootfs
+                    - memory
                     type: string
                   path:
                     default: /workspace

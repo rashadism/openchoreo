@@ -104,10 +104,16 @@ An agent is a Component of type `ate/agent` in a project of type `with-agents`. 
 The image must be pinned by digest. CPU, memory and durations are written as strings, such as `"1"`, `512Mi` and `10m`. An agent's container has to:
 
 - Serve HTTP on port 80.
-- Keep what should survive a sleep under the state path, `/workspace` unless set otherwise. Every wake starts a new process.
+- Keep what should survive a sleep under the state path, `/workspace` unless set otherwise. Unless the state level is `memory`, every wake starts a new process.
 - Stay alive on SIGTERM.
 - Start without the network. The first start of a revision has none, and the files it writes under the state path are copied into every session.
 - Call only declared hosts, over HTTPS, and trust the CA bundle the platform mounts. The common CA environment variables point at it. Only outside hosts can be declared. Components of the agent's own project are reachable without declaring them, and nothing else in the cluster is.
+
+`state.level` sets what a sleep keeps. `files`, the default, keeps the state path. `rootfs` also keeps what the container wrote elsewhere on its filesystem, apart from `/tmp` and `/dev/shm`, which are held in memory. `memory` also keeps the running process, so a wake continues where the agent stopped. Three things are different at `memory`:
+
+- Every session starts as a copy of the process from the revision's first start. Create whatever must differ between sessions, such as ids, random seeds and connections, when the first request arrives.
+- A wake can still start a new process, for example when no worker that can restore the memory has room, or after an upgrade of Agent Substrate. Keep what the agent cannot lose under the state path at every level.
+- Connections that were open before a sleep are gone after it, so reconnect on the next use.
 
 ## Calling an agent
 

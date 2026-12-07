@@ -94,8 +94,11 @@ func buildActorTemplate(obj *atev1alpha1.AteTemplate, atespace string) (*ateapi.
 	}
 
 	fidelity := ateapi.SnapshotFidelity_SNAPSHOT_FIDELITY_VOLUMES
-	if spec.State.Level == atev1alpha1.StateLevelRootFS {
+	switch spec.State.Level {
+	case atev1alpha1.StateLevelRootFS:
 		fidelity = ateapi.SnapshotFidelity_SNAPSHOT_FIDELITY_ROOTFS
+	case atev1alpha1.StateLevelMemory:
+		fidelity = ateapi.SnapshotFidelity_SNAPSHOT_FIDELITY_MEMORY
 	}
 
 	container := &ateapi.Container{

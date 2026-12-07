@@ -84,12 +84,13 @@ type Resources struct {
 }
 
 // StateLevel is what a snapshot keeps.
-// +kubebuilder:validation:Enum=files;rootfs
+// +kubebuilder:validation:Enum=files;rootfs;memory
 type StateLevel string
 
 const (
 	StateLevelFiles  StateLevel = "files"
 	StateLevelRootFS StateLevel = "rootfs"
+	StateLevelMemory StateLevel = "memory"
 )
 
 type State struct {
