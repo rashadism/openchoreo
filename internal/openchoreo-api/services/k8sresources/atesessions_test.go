@@ -6,6 +6,7 @@ package k8sresources
 import (
 	"context"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -15,6 +16,7 @@ import (
 
 	openchoreov1alpha1 "github.com/openchoreo/openchoreo/api/v1alpha1"
 	dpkubernetes "github.com/openchoreo/openchoreo/internal/dataplane/kubernetes"
+	"github.com/openchoreo/openchoreo/internal/openchoreo-api/models"
 )
 
 const (
@@ -75,6 +77,24 @@ func TestAteSessions(t *testing.T) {
 		assert.Equal(t, "Suspended", list.Items[0].ActorState)
 		assert.Equal(t, "r-1", list.Items[0].Revision)
 		assert.Equal(t, ateSessionID, list.NextCursor)
+	})
+
+	t.Run("the template's state comes from the AteTemplate rendered for the binding", func(t *testing.T) {
+		var got *http.Request
+		svc := ateService(t, "ate", func(w http.ResponseWriter, r *http.Request) {
+			got = r
+			_, _ = w.Write([]byte(`{"name":"agent-dev-1234","namespace":"` + ateNamespace + `","readyRevision":"r-2",` +
+				`"revisions":[{"revision":"r-2","state":"Ready","createdAt":"2026-12-03T10:00:00Z","sleepTrigger":"Idle",` +
+				`"idleAfterSeconds":600,"sessions":{"total":3,"awake":1,"suspended":2,"failed":0}}]}`))
+		})
+		status, err := svc.GetAteTemplate(ctx, testNamespace, "rb-1")
+		require.NoError(t, err)
+		assert.Equal(t, strings.TrimSuffix(ateSessionsURL, "/sessions"), got.URL.Path)
+		assert.Equal(t, "component="+ateComponentUID, got.URL.RawQuery)
+		assert.Equal(t, "r-2", status.ReadyRevision)
+		require.Len(t, status.Revisions, 1)
+		assert.Equal(t, models.AteSessionCounts{Total: 3, Awake: 1, Suspended: 2}, status.Revisions[0].Sessions)
+		assert.Equal(t, 600, status.Revisions[0].IdleAfterSeconds)
 	})
 
 	t.Run("suspend, wake and delete use their own paths", func(t *testing.T) {

@@ -170,6 +170,7 @@ Operators manage an agent's sessions through OpenChoreo's API, on the release bi
 
 | Call | Does | Action needed |
 |---|---|---|
+| `GET /api/v1alpha1/namespaces/{ns}/releasebindings/{name}/atetemplate` | Returns the agent's revisions and how many sessions are on each | `atesession:view` |
 | `GET /api/v1alpha1/namespaces/{ns}/releasebindings/{name}/sessions` | Lists the sessions, newest first | `atesession:view` |
 | `GET .../sessions/{id}` | Returns one session | `atesession:view` |
 | `POST .../sessions/{id}/suspend` | Suspends it now | `atesession:update` |

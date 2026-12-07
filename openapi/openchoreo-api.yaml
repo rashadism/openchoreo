@@ -4710,6 +4710,48 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /api/v1alpha1/namespaces/{namespaceName}/releasebindings/{releaseBindingName}/atetemplate:
+    get:
+      operationId: getReleaseBindingAteTemplate
+      summary: Get the state of an agent in an environment
+      description: >-
+        Returns the revisions of a component that runs on Agent Substrate, in the environment of the
+        release binding, newest first, with the number of sessions on each. Only allowed when the
+        component's workload type is ate.
+
+
+        Answers 501 when Agent Substrate support is not enabled in the control plane, or is not
+        installed in the environment's data plane.
+      tags: [ReleaseBindings]
+      parameters:
+        - $ref: '#/components/parameters/NamespaceNameParam'
+        - $ref: '#/components/parameters/ReleaseBindingNameParam'
+      responses:
+        '200':
+          description: The agent's revisions and session counts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AteTemplateStatus'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+        '504':
+          $ref: '#/components/responses/GatewayTimeout'
+
   /api/v1alpha1/namespaces/{namespaceName}/releasebindings/{releaseBindingName}/sessions:
     get:
       operationId: listReleaseBindingAteSessions
@@ -13748,6 +13790,84 @@ components:
             $ref: '#/components/schemas/AteSession'
         pagination:
           $ref: '#/components/schemas/Pagination'
+
+    AteTemplateStatus:
+      type: object
+      description: The state of a component that runs on Agent Substrate, in one environment
+      required:
+        - name
+        - namespace
+        - revisions
+      properties:
+        name:
+          type: string
+          description: Name of the AteTemplate in the data plane
+        namespace:
+          type: string
+          description: The data plane namespace the AteTemplate is in
+        readyRevision:
+          type: string
+          description: The revision new sessions start on. Absent until one is built.
+          example: "r-9e271e32a93d3a7e"
+        revisions:
+          type: array
+          description: Newest first
+          items:
+            $ref: '#/components/schemas/AteTemplateRevision'
+
+    AteTemplateRevision:
+      type: object
+      required:
+        - revision
+        - state
+        - createdAt
+        - sleepTrigger
+        - sessions
+      properties:
+        revision:
+          type: string
+          example: "r-9e271e32a93d3a7e"
+        state:
+          type: string
+          description: Building, Ready or Failed
+          example: "Ready"
+        message:
+          type: string
+          description: Why the revision is in its state, when there is something to say
+        createdAt:
+          type: string
+          format: date-time
+        sleepTrigger:
+          type: string
+          description: Idle when sessions are suspended after a period without calls, Never when they are not
+          example: "Idle"
+        idleAfterSeconds:
+          type: integer
+          description: How long a session goes without calls before it is suspended. Absent when the trigger is Never.
+          example: 600
+        sessions:
+          $ref: '#/components/schemas/AteSessionCounts'
+
+    AteSessionCounts:
+      type: object
+      description: >-
+        Sessions that have not been deleted, as the platform last recorded them. The total also
+        counts sessions that are being created or deleted.
+      required:
+        - total
+        - awake
+        - suspended
+        - failed
+      properties:
+        total:
+          type: integer
+        awake:
+          type: integer
+        suspended:
+          type: integer
+        failed:
+          type: integer
+          description: Sessions that could not be set up or whose sandbox is gone
 
     K8sResourceTreeResponse:
       type: object

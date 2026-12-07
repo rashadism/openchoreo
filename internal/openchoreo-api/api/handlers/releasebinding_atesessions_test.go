@@ -44,6 +44,8 @@ func TestAteSessionsAreOffByDefault(t *testing.T) {
 	list, err := h.ListReleaseBindingAteSessions(ctx, gen.ListReleaseBindingAteSessionsRequestObject{})
 	require.NoError(t, err)
 	assert.IsType(t, gen.ListReleaseBindingAteSessions501JSONResponse{}, list)
+	template, _ := h.GetReleaseBindingAteTemplate(ctx, gen.GetReleaseBindingAteTemplateRequestObject{})
+	assert.IsType(t, gen.GetReleaseBindingAteTemplate501JSONResponse{}, template)
 	get, _ := h.GetReleaseBindingAteSession(ctx, gen.GetReleaseBindingAteSessionRequestObject{SessionId: id})
 	assert.IsType(t, gen.GetReleaseBindingAteSession501JSONResponse{}, get)
 	suspend, _ := h.SuspendReleaseBindingAteSession(ctx, gen.SuspendReleaseBindingAteSessionRequestObject{SessionId: id})
@@ -78,6 +80,39 @@ func TestAteSessionHandlers(t *testing.T) {
 		assert.Equal(t, "Running", *list.Items[0].ActorState)
 		assert.Nil(t, list.Items[0].Message)
 		assert.Equal(t, "next", *list.Pagination.NextCursor)
+	})
+
+	t.Run("template", func(t *testing.T) {
+		h, svc := ateHandler(t, true)
+		svc.On("GetAteTemplate", mock.Anything, "ns-1", "rb-1").Return(&models.AteTemplateStatus{
+			Name: "agent-dev-1234", Namespace: "dp-ns", ReadyRevision: "r-2",
+			Revisions: []models.AteTemplateRevision{
+				{Revision: "r-2", State: "Ready", CreatedAt: now, SleepTrigger: "Idle", IdleAfterSeconds: 600,
+					Sessions: models.AteSessionCounts{Total: 3, Awake: 1, Suspended: 2}},
+				{Revision: "r-1", State: "Failed", Message: "the image could not be pulled", CreatedAt: now, SleepTrigger: "Never"},
+			},
+		}, nil)
+		resp, err := h.GetReleaseBindingAteTemplate(ctx, gen.GetReleaseBindingAteTemplateRequestObject{
+			NamespaceName: "ns-1", ReleaseBindingName: "rb-1"})
+		require.NoError(t, err)
+		status, ok := resp.(gen.GetReleaseBindingAteTemplate200JSONResponse)
+		require.True(t, ok)
+		assert.Equal(t, "r-2", *status.ReadyRevision)
+		require.Len(t, status.Revisions, 2)
+		assert.Equal(t, 600, *status.Revisions[0].IdleAfterSeconds)
+		assert.Equal(t, 2, status.Revisions[0].Sessions.Suspended)
+		assert.Nil(t, status.Revisions[0].Message)
+		assert.Equal(t, "the image could not be pulled", *status.Revisions[1].Message)
+		assert.Nil(t, status.Revisions[1].IdleAfterSeconds)
+	})
+
+	t.Run("a template that is not rendered yet answers 409", func(t *testing.T) {
+		h, svc := ateHandler(t, true)
+		svc.On("GetAteTemplate", mock.Anything, "ns-1", "rb-1").Return(nil, k8sresourcessvc.ErrAteTemplateNotFound)
+		resp, err := h.GetReleaseBindingAteTemplate(ctx, gen.GetReleaseBindingAteTemplateRequestObject{
+			NamespaceName: "ns-1", ReleaseBindingName: "rb-1"})
+		require.NoError(t, err)
+		assert.IsType(t, gen.GetReleaseBindingAteTemplate409JSONResponse{}, resp)
 	})
 
 	t.Run("a page size out of range never reaches the data plane", func(t *testing.T) {

@@ -472,6 +472,31 @@ type AteSessionList struct {
 	NextCursor string       `json:"nextCursor,omitempty"`
 }
 
+// AteTemplateStatus is the state of a component that runs on Agent Substrate, in one environment.
+type AteTemplateStatus struct {
+	Name          string                `json:"name"`
+	Namespace     string                `json:"namespace"`
+	ReadyRevision string                `json:"readyRevision,omitempty"`
+	Revisions     []AteTemplateRevision `json:"revisions"`
+}
+
+type AteTemplateRevision struct {
+	Revision         string           `json:"revision"`
+	State            string           `json:"state"`
+	Message          string           `json:"message,omitempty"`
+	CreatedAt        time.Time        `json:"createdAt"`
+	SleepTrigger     string           `json:"sleepTrigger"`
+	IdleAfterSeconds int              `json:"idleAfterSeconds,omitempty"`
+	Sessions         AteSessionCounts `json:"sessions"`
+}
+
+type AteSessionCounts struct {
+	Total     int `json:"total"`
+	Awake     int `json:"awake"`
+	Suspended int `json:"suspended"`
+	Failed    int `json:"failed"`
+}
+
 // CronJobTriggerResponse describes the Job created from a manual cronjob trigger.
 type CronJobTriggerResponse struct {
 	JobName     string `json:"jobName"`

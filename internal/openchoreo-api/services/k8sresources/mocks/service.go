@@ -134,6 +134,66 @@ func (_c *MockService_GetAteSession_Call) RunAndReturn(run func(context.Context,
 	return _c
 }
 
+// GetAteTemplate provides a mock function with given fields: ctx, namespaceName, releaseBindingName
+func (_m *MockService) GetAteTemplate(ctx context.Context, namespaceName string, releaseBindingName string) (*models.AteTemplateStatus, error) {
+	ret := _m.Called(ctx, namespaceName, releaseBindingName)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetAteTemplate")
+	}
+
+	var r0 *models.AteTemplateStatus
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, string, string) (*models.AteTemplateStatus, error)); ok {
+		return rf(ctx, namespaceName, releaseBindingName)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, string, string) *models.AteTemplateStatus); ok {
+		r0 = rf(ctx, namespaceName, releaseBindingName)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*models.AteTemplateStatus)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, string, string) error); ok {
+		r1 = rf(ctx, namespaceName, releaseBindingName)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockService_GetAteTemplate_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetAteTemplate'
+type MockService_GetAteTemplate_Call struct {
+	*mock.Call
+}
+
+// GetAteTemplate is a helper method to define mock.On call
+//   - ctx context.Context
+//   - namespaceName string
+//   - releaseBindingName string
+func (_e *MockService_Expecter) GetAteTemplate(ctx interface{}, namespaceName interface{}, releaseBindingName interface{}) *MockService_GetAteTemplate_Call {
+	return &MockService_GetAteTemplate_Call{Call: _e.mock.On("GetAteTemplate", ctx, namespaceName, releaseBindingName)}
+}
+
+func (_c *MockService_GetAteTemplate_Call) Run(run func(ctx context.Context, namespaceName string, releaseBindingName string)) *MockService_GetAteTemplate_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(string), args[2].(string))
+	})
+	return _c
+}
+
+func (_c *MockService_GetAteTemplate_Call) Return(_a0 *models.AteTemplateStatus, _a1 error) *MockService_GetAteTemplate_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockService_GetAteTemplate_Call) RunAndReturn(run func(context.Context, string, string) (*models.AteTemplateStatus, error)) *MockService_GetAteTemplate_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // GetEndpointResourceEvents provides a mock function with given fields: ctx, namespaceName, endpointReleaseBindingName, group, version, kind, name
 func (_m *MockService) GetEndpointResourceEvents(ctx context.Context, namespaceName string, endpointReleaseBindingName string, group string, version string, kind string, name string) (*models.ResourceEventsResponse, error) {
 	ret := _m.Called(ctx, namespaceName, endpointReleaseBindingName, group, version, kind, name)

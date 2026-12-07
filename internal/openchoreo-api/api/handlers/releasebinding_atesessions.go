@@ -97,6 +97,65 @@ func toGenAteSession(s models.AteSession) gen.AteSession {
 	return out
 }
 
+// GetReleaseBindingAteTemplate returns the revisions and session counts of a component that runs on Agent Substrate.
+func (h *Handler) GetReleaseBindingAteTemplate(
+	ctx context.Context,
+	request gen.GetReleaseBindingAteTemplateRequestObject,
+) (gen.GetReleaseBindingAteTemplateResponseObject, error) {
+	if !h.ateEnabled() {
+		return gen.GetReleaseBindingAteTemplate501JSONResponse{NotImplementedJSONResponse: notImplemented(ateDisabledMessage)}, nil
+	}
+	status, err := h.services.K8sResourcesService.GetAteTemplate(ctx, request.NamespaceName, request.ReleaseBindingName)
+	if err != nil {
+		f := h.ateSessionFailure(err)
+		switch f.status {
+		case http.StatusForbidden:
+			return gen.GetReleaseBindingAteTemplate403JSONResponse{ForbiddenJSONResponse: forbidden()}, nil
+		case http.StatusBadRequest:
+			return gen.GetReleaseBindingAteTemplate400JSONResponse{BadRequestJSONResponse: badRequest(f.message)}, nil
+		case http.StatusNotFound:
+			return gen.GetReleaseBindingAteTemplate404JSONResponse{NotFoundJSONResponse: notFound(f.resource)}, nil
+		case http.StatusConflict:
+			return gen.GetReleaseBindingAteTemplate409JSONResponse{ConflictJSONResponse: conflict(f.message)}, nil
+		case http.StatusTooManyRequests:
+			return gen.GetReleaseBindingAteTemplate429JSONResponse{TooManyRequestsJSONResponse: tooManyRequests(f.message, f.retryAfter)}, nil
+		case http.StatusGatewayTimeout:
+			return gen.GetReleaseBindingAteTemplate504JSONResponse{GatewayTimeoutJSONResponse: gatewayTimeout(f.message)}, nil
+		case http.StatusNotImplemented:
+			return gen.GetReleaseBindingAteTemplate501JSONResponse{NotImplementedJSONResponse: notImplemented(f.message)}, nil
+		}
+		return gen.GetReleaseBindingAteTemplate500JSONResponse{InternalErrorJSONResponse: internalError()}, nil
+	}
+	out := gen.AteTemplateStatus{
+		Name:      status.Name,
+		Namespace: status.Namespace,
+		Revisions: make([]gen.AteTemplateRevision, 0, len(status.Revisions)),
+	}
+	if status.ReadyRevision != "" {
+		out.ReadyRevision = &status.ReadyRevision
+	}
+	for _, r := range status.Revisions {
+		item := gen.AteTemplateRevision{
+			Revision:     r.Revision,
+			State:        r.State,
+			CreatedAt:    r.CreatedAt,
+			SleepTrigger: r.SleepTrigger,
+			Sessions: gen.AteSessionCounts{
+				Total: r.Sessions.Total, Awake: r.Sessions.Awake,
+				Suspended: r.Sessions.Suspended, Failed: r.Sessions.Failed,
+			},
+		}
+		if r.Message != "" {
+			item.Message = &r.Message
+		}
+		if r.IdleAfterSeconds > 0 {
+			item.IdleAfterSeconds = &r.IdleAfterSeconds
+		}
+		out.Revisions = append(out.Revisions, item)
+	}
+	return gen.GetReleaseBindingAteTemplate200JSONResponse(out), nil
+}
+
 // ListReleaseBindingAteSessions lists the sessions of a component that runs on Agent Substrate.
 func (h *Handler) ListReleaseBindingAteSessions(
 	ctx context.Context,

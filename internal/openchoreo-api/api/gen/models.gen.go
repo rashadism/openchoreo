@@ -614,6 +614,16 @@ type AteSession struct {
 	State string `json:"state"`
 }
 
+// AteSessionCounts Sessions that have not been deleted, as the platform last recorded them. The total also counts sessions that are being created or deleted.
+type AteSessionCounts struct {
+	Awake int `json:"awake"`
+
+	// Failed Sessions that could not be set up or whose sandbox is gone
+	Failed    int `json:"failed"`
+	Suspended int `json:"suspended"`
+	Total     int `json:"total"`
+}
+
 // AteSessionList defines model for AteSessionList.
 type AteSessionList struct {
 	Items []AteSession `json:"items"`
@@ -621,6 +631,42 @@ type AteSessionList struct {
 	// Pagination Cursor-based pagination metadata. Uses Kubernetes-native continuation tokens
 	// for efficient pagination through large result sets.
 	Pagination Pagination `json:"pagination"`
+}
+
+// AteTemplateRevision defines model for AteTemplateRevision.
+type AteTemplateRevision struct {
+	CreatedAt time.Time `json:"createdAt"`
+
+	// IdleAfterSeconds How long a session goes without calls before it is suspended. Absent when the trigger is Never.
+	IdleAfterSeconds *int `json:"idleAfterSeconds,omitempty"`
+
+	// Message Why the revision is in its state, when there is something to say
+	Message  *string `json:"message,omitempty"`
+	Revision string  `json:"revision"`
+
+	// Sessions Sessions that have not been deleted, as the platform last recorded them. The total also counts sessions that are being created or deleted.
+	Sessions AteSessionCounts `json:"sessions"`
+
+	// SleepTrigger Idle when sessions are suspended after a period without calls, Never when they are not
+	SleepTrigger string `json:"sleepTrigger"`
+
+	// State Building, Ready or Failed
+	State string `json:"state"`
+}
+
+// AteTemplateStatus The state of a component that runs on Agent Substrate, in one environment
+type AteTemplateStatus struct {
+	// Name Name of the AteTemplate in the data plane
+	Name string `json:"name"`
+
+	// Namespace The data plane namespace the AteTemplate is in
+	Namespace string `json:"namespace"`
+
+	// ReadyRevision The revision new sessions start on. Absent until one is built.
+	ReadyRevision *string `json:"readyRevision,omitempty"`
+
+	// Revisions Newest first
+	Revisions []AteTemplateRevision `json:"revisions"`
 }
 
 // AuditLogsFeature Audit trail read path

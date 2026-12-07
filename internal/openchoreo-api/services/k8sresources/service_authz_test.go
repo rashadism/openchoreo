@@ -302,6 +302,14 @@ func TestAteSessions_AuthzCheck(t *testing.T) {
 		call   func(k8sresources.Service) error
 		expect func(*mocks.MockService)
 	}{
+		"template": {"atesession:view",
+			func(s k8sresources.Service) error {
+				_, err := s.GetAteTemplate(testutil.AuthzContext(), "ns-1", "rb-1")
+				return err
+			},
+			func(m *mocks.MockService) {
+				m.On("GetAteTemplate", mock.Anything, "ns-1", "rb-1").Return(&models.AteTemplateStatus{}, nil)
+			}},
 		"list": {"atesession:view",
 			func(s k8sresources.Service) error {
 				_, err := s.ListAteSessions(testutil.AuthzContext(), "ns-1", "rb-1", 10, "")

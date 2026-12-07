@@ -101,6 +101,38 @@ func (f *fakeStore) SessionsPage(_ context.Context, agentUID string, limit int, 
 	return out, nil
 }
 
+func (f *fakeStore) SessionCounts(_ context.Context, agentUID string) (map[string]store.SessionCounts, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := map[string]store.SessionCounts{}
+	for _, s := range f.sessions {
+		if s.AgentUID != agentUID || s.State == store.SessionDeleted {
+			continue
+		}
+		c := out[s.Revision]
+		c.Total++
+		switch {
+		case s.State == store.SessionReady && s.Awake:
+			c.Awake++
+		case s.State == store.SessionReady:
+			c.Suspended++
+		case s.State == store.SessionFailed || s.State == store.SessionLost:
+			c.Failed++
+		}
+		out[s.Revision] = c
+	}
+	return out, nil
+}
+
+func (f *fakeStore) Revisions(_ context.Context, agentUID string) ([]*store.Revision, error) {
+	return []*store.Revision{
+		{AgentUID: agentUID, Revision: "r-0", State: store.RevisionFailed, Message: "the image could not be pulled",
+			Spec: store.RevisionSpec{SleepTrigger: atev1alpha1.SleepTriggerNever}},
+		{AgentUID: agentUID, Revision: "r-1", State: store.RevisionReady,
+			Spec: store.RevisionSpec{SleepTrigger: atev1alpha1.SleepTriggerIdle, IdleAfter: 10 * time.Minute}},
+	}, nil
+}
+
 func (f *fakeStore) Revision(_ context.Context, agentUID, revision string) (*store.Revision, error) {
 	return &store.Revision{AgentUID: agentUID, Revision: revision, ActorTemplate: "tpl-" + revision,
 		Spec: store.RevisionSpec{Egress: []atev1alpha1.EgressRule{{Host: "api.example.com"}}}}, nil
@@ -173,8 +205,15 @@ func (f *fakeStore) Touch(_ context.Context, id string) (bool, error) {
 
 func (f *fakeStore) Refresh(_ context.Context, ids []string) ([]string, error) { return ids, nil }
 func (f *fakeStore) Postpone(context.Context, string) error                    { return nil }
-func (f *fakeStore) SetAwake(context.Context, string, bool) error              { return nil }
-func (f *fakeStore) MarkBusy(context.Context, string) (time.Time, error)       { return time.Now(), nil }
+func (f *fakeStore) SetAwake(_ context.Context, id string, awake bool) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if s, ok := f.sessions[id]; ok {
+		s.Awake = awake
+	}
+	return nil
+}
+func (f *fakeStore) MarkBusy(context.Context, string) (time.Time, error) { return time.Now(), nil }
 func (f *fakeStore) IdleSessions(context.Context, int) ([]*store.IdleSession, error) {
 	return nil, nil
 }

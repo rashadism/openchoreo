@@ -52,11 +52,31 @@ func (t *ateTarget) query(values url.Values) string {
 }
 
 func (t *ateTarget) path(elem ...string) string {
-	parts := append([]string{"v1alpha1", "namespaces", t.namespace, "atetemplates", t.name, "sessions"}, elem...)
+	return t.templatePath(append([]string{"sessions"}, elem...)...)
+}
+
+func (t *ateTarget) templatePath(elem ...string) string {
+	parts := append([]string{"v1alpha1", "namespaces", t.namespace, "atetemplates", t.name}, elem...)
 	for i := range parts {
 		parts[i] = url.PathEscape(parts[i])
 	}
 	return strings.Join(parts, "/")
+}
+
+// GetAteTemplate returns the revisions and session counts of a release binding's component.
+func (s *k8sResourcesService) GetAteTemplate(ctx context.Context, namespaceName, releaseBindingName string) (*models.AteTemplateStatus, error) {
+	target, err := s.resolveAteTarget(ctx, namespaceName, releaseBindingName)
+	if err != nil {
+		return nil, err
+	}
+	var out models.AteTemplateStatus
+	if err := s.callAteGateway(ctx, target, http.MethodGet, target.templatePath(), target.query(nil), &out); err != nil {
+		return nil, err
+	}
+	if out.Revisions == nil {
+		out.Revisions = []models.AteTemplateRevision{}
+	}
+	return &out, nil
 }
 
 // ListAteSessions returns one page of the sessions of a release binding's component.

@@ -79,6 +79,7 @@ var RESTExemptions = map[string]string{
 	"GetReady":                                    reasonRead,
 	"GetReleaseBinding":                           reasonRead,
 	"GetReleaseBindingAteSession":                 reasonRead,
+	"GetReleaseBindingAteTemplate":                reasonRead,
 	"GetReleaseBindingK8sResourceEvents":          reasonRead,
 	"GetReleaseBindingK8sResourceTree":            reasonRead,
 	"GetResource":                                 reasonRead,

@@ -289,6 +289,15 @@ func TestSessionsPageAndAgentByName(t *testing.T) {
 	_, err = s.SessionsPage(ctx, a.UID, 10, "not-a-uuid")
 	assert.ErrorIs(t, err, ErrNotFound)
 
+	require.NoError(t, s.SetReady(ctx, ids[0], "op", "actor-0"))
+	require.NoError(t, s.SetReady(ctx, ids[1], "op", "actor-1"))
+	require.NoError(t, s.SetAwake(ctx, ids[1], true))
+	require.NoError(t, s.SetState(ctx, ids[2], SessionFailed, "the sandbox could not be set up"))
+	counts, err := s.SessionCounts(ctx, a.UID)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]SessionCounts{"r-1": {Total: 5, Awake: 1, Suspended: 1, Failed: 1}}, counts,
+		"sessions still being created are in the total only")
+
 	require.NoError(t, s.SetState(ctx, ids[4], SessionDeleted, "gone"))
 	page, err := s.SessionsPage(ctx, a.UID, 10, "")
 	require.NoError(t, err)

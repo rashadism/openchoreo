@@ -206,6 +206,37 @@ func TestAdminSessions(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, admin(handler, http.MethodGet, one+notesQ, "agent-token").Code)
 }
 
+func TestAdminTemplate(t *testing.T) {
+	h, handler, _ := adminHarness(t)
+	awake := h.createSession(t, "user-1")
+	suspended := h.createSession(t, "user-2")
+	path := "/v1alpha1/namespaces/" + projectNS + "/atetemplates/notes"
+	require.Equal(t, http.StatusOK,
+		admin(handler, http.MethodPost, path+"/sessions/"+suspended+"/suspend"+notesQ, "agent-token").Code)
+	require.Equal(t, http.StatusOK,
+		admin(handler, http.MethodPost, path+"/sessions/"+awake+"/wake"+notesQ, "agent-token").Code)
+
+	rec := admin(handler, http.MethodGet, path+notesQ, "agent-token")
+	require.Equal(t, http.StatusOK, rec.Code)
+	var got templateStatus
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
+	assert.Equal(t, "notes", got.Name)
+	assert.Equal(t, "r-1", got.ReadyRevision)
+	require.Len(t, got.Revisions, 2)
+	assert.Equal(t, "r-1", got.Revisions[0].Revision, "newest first")
+	assert.Equal(t, sessionCounts{Total: 2, Awake: 1, Suspended: 1}, got.Revisions[0].Sessions)
+	assert.Equal(t, 600, got.Revisions[0].IdleAfterSeconds)
+	assert.Equal(t, "Failed", got.Revisions[1].State)
+	assert.Equal(t, "the image could not be pulled", got.Revisions[1].Message)
+	assert.Zero(t, got.Revisions[1].Sessions.Total)
+
+	assert.Equal(t, http.StatusBadRequest, admin(handler, http.MethodGet, path, "agent-token").Code)
+	assert.Equal(t, http.StatusNotFound,
+		admin(handler, http.MethodGet, path+"?component=component-vault", "agent-token").Code,
+		"the agent must be the named component's")
+	assert.Equal(t, http.StatusUnauthorized, admin(handler, http.MethodGet, path+notesQ, "other-pod-token").Code)
+}
+
 func TestManagementEndpointsAreNotOnTheCallersListener(t *testing.T) {
 	h := newHarness(t)
 	rec := h.do(http.MethodGet, agentHost, adminBase+notesQ, "10.0.0.5", map[string]string{"Authorization": "Bearer agent-token"}, "")

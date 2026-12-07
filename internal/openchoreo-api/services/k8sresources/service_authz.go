@@ -172,6 +172,13 @@ func (s *k8sResourcesServiceWithAuthz) authorizeAteSessions(ctx context.Context,
 	return s.checkOwnerComponentAuthz(ctx, namespaceName, rb, action)
 }
 
+func (s *k8sResourcesServiceWithAuthz) GetAteTemplate(ctx context.Context, namespaceName, releaseBindingName string) (*models.AteTemplateStatus, error) {
+	if err := s.authorizeAteSessions(ctx, namespaceName, releaseBindingName, authz.ActionViewAteSession); err != nil {
+		return nil, err
+	}
+	return s.internal.GetAteTemplate(ctx, namespaceName, releaseBindingName)
+}
+
 func (s *k8sResourcesServiceWithAuthz) ListAteSessions(ctx context.Context, namespaceName, releaseBindingName string, limit int, cursor string) (*models.AteSessionList, error) {
 	if err := s.authorizeAteSessions(ctx, namespaceName, releaseBindingName, authz.ActionViewAteSession); err != nil {
 		return nil, err

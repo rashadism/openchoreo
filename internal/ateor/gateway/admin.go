@@ -25,6 +25,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation"
 	authenticationclient "k8s.io/client-go/kubernetes/typed/authentication/v1"
 
+	atev1alpha1 "github.com/openchoreo/openchoreo/api/ate/v1alpha1"
 	apigen "github.com/openchoreo/openchoreo/internal/ateor/api/gen"
 	"github.com/openchoreo/openchoreo/internal/ateor/store"
 	"github.com/openchoreo/openchoreo/internal/ateor/substrate"
@@ -213,7 +214,9 @@ func (g *Gateway) AdminHandler(auth *AdminAuth) http.Handler {
 			next(w, r, session)
 		})
 	}
-	const base = "/v1alpha1/namespaces/{namespace}/atetemplates/{name}/sessions"
+	const template = "/v1alpha1/namespaces/{namespace}/atetemplates/{name}"
+	mux.HandleFunc("GET "+template, g.adminAgent(g.getTemplate))
+	const base = template + "/sessions"
 	mux.HandleFunc("GET "+base, g.adminAgent(g.listSessions))
 	mux.HandleFunc("GET "+base+"/{id}", g.adminSession(g.getSession))
 	mux.HandleFunc("POST "+base+"/{id}/suspend", change(g.suspendSession))
@@ -287,6 +290,58 @@ func (g *Gateway) adminSession(next func(http.ResponseWriter, *http.Request, *st
 		}
 		next(w, r, session)
 	})
+}
+
+type templateStatus struct {
+	Name      string `json:"name"`
+	Namespace string `json:"namespace"`
+	// ReadyRevision is the revision new sessions start on.
+	ReadyRevision string             `json:"readyRevision,omitempty"`
+	Revisions     []templateRevision `json:"revisions"`
+}
+
+type templateRevision struct {
+	Revision         string        `json:"revision"`
+	State            string        `json:"state"`
+	Message          string        `json:"message,omitempty"`
+	CreatedAt        time.Time     `json:"createdAt"`
+	SleepTrigger     string        `json:"sleepTrigger"`
+	IdleAfterSeconds int           `json:"idleAfterSeconds,omitempty"`
+	Sessions         sessionCounts `json:"sessions"`
+}
+
+type sessionCounts struct {
+	Total     int `json:"total"`
+	Awake     int `json:"awake"`
+	Suspended int `json:"suspended"`
+	Failed    int `json:"failed"`
+}
+
+// getTemplate returns the agent's revisions, newest first, with the sessions on each.
+func (g *Gateway) getTemplate(w http.ResponseWriter, r *http.Request, agent *store.Agent) {
+	revisions, err := g.store.Revisions(r.Context(), agent.UID)
+	if err != nil {
+		g.fail(w, r, err)
+		return
+	}
+	counts, err := g.store.SessionCounts(r.Context(), agent.UID)
+	if err != nil {
+		g.fail(w, r, err)
+		return
+	}
+	out := templateStatus{Name: agent.Name, Namespace: agent.Namespace, ReadyRevision: agent.ReadyRevision,
+		Revisions: make([]templateRevision, 0, len(revisions))}
+	for i := len(revisions) - 1; i >= 0; i-- {
+		rev := revisions[i]
+		item := templateRevision{Revision: rev.Revision, State: string(rev.State), Message: rev.Message,
+			CreatedAt: rev.CreatedAt, SleepTrigger: string(rev.Spec.SleepTrigger),
+			Sessions: sessionCounts(counts[rev.Revision])}
+		if rev.Spec.SleepTrigger == atev1alpha1.SleepTriggerIdle {
+			item.IdleAfterSeconds = int(rev.Spec.IdleAfter.Seconds())
+		}
+		out.Revisions = append(out.Revisions, item)
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 type sessionList struct {

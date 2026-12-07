@@ -157,6 +157,40 @@ func (s *Store) SessionsPage(ctx context.Context, agentUID string, limit int, af
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (*Session, error) { return scanSession(row) })
 }
 
+// SessionCounts go by the gateway's own record. Whether an actor is running is Substrate's to say.
+type SessionCounts struct {
+	Total     int
+	Awake     int
+	Suspended int
+	Failed    int
+}
+
+// SessionCounts returns the sessions that have not been deleted, by revision.
+func (s *Store) SessionCounts(ctx context.Context, agentUID string) (map[string]SessionCounts, error) {
+	rows, err := s.pool.Query(ctx,
+		`SELECT revision, count(*),
+			count(*) FILTER (WHERE state = 'Ready' AND awake),
+			count(*) FILTER (WHERE state = 'Ready' AND NOT awake),
+			count(*) FILTER (WHERE state IN ('Failed', 'Lost'))
+		 FROM ateor_sessions WHERE agent_uid = $1 AND state <> 'Deleted' GROUP BY revision`, agentUID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]SessionCounts{}
+	for rows.Next() {
+		var (
+			revision string
+			c        SessionCounts
+		)
+		if err := rows.Scan(&revision, &c.Total, &c.Awake, &c.Suspended, &c.Failed); err != nil {
+			return nil, err
+		}
+		out[revision] = c
+	}
+	return out, rows.Err()
+}
+
 // Claim lapses by itself, so a replica that dies does not hold a session forever.
 func (s *Store) Claim(ctx context.Context, id, owner string, claim time.Duration) (bool, error) {
 	tag, err := s.pool.Exec(ctx,
