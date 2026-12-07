@@ -101,7 +101,7 @@ The call from the cluster agent to `ateor-gateway` stays inside the cluster and 
 
 An agent is a Component of type `ate/agent` in a project of type `with-agents`. [`samples/demo`](https://github.com/rashadism/substrate-openchoreo-samples/tree/main/samples/demo) in the samples repository has a project with two agents, a regular service and a component that calls an agent.
 
-The image must be pinned by digest. CPU, memory and durations are written as strings, such as `"1"`, `512Mi` and `10m`. An agent's container has to:
+The image must be pinned by digest. One built from source by the build workflows in `samples/getting-started` already is. CPU, memory and durations are written as strings, such as `"1"`, `512Mi` and `10m`. An agent's container has to:
 
 - Serve HTTP on port 80.
 - Keep what should survive a sleep under the state path, `/workspace` unless set otherwise. Unless the state level is `memory`, every wake starts a new process.

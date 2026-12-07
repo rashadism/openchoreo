@@ -81,13 +81,14 @@ spec:
 
             echo ">> Pushing image to registry"
             if [ -f "$AUTH_FILE" ]; then
-              podman push --tls-verify=false --authfile "$AUTH_FILE" "$REGISTRY_ENDPOINT/$SRC_IMAGE"
+              podman push --tls-verify=false --digestfile /tmp/digest.txt --authfile "$AUTH_FILE" "$REGISTRY_ENDPOINT/$SRC_IMAGE"
             else
-              podman push --tls-verify=false "$REGISTRY_ENDPOINT/$SRC_IMAGE"
+              podman push --tls-verify=false --digestfile /tmp/digest.txt "$REGISTRY_ENDPOINT/$SRC_IMAGE"
             fi
 
-            echo ">> Image published successfully: $REGISTRY_ENDPOINT/$SRC_IMAGE"
-            echo -n "$REGISTRY_ENDPOINT/$SRC_IMAGE" > /tmp/image.txt
+            PUBLISHED="$REGISTRY_ENDPOINT/$SRC_IMAGE@$(cat /tmp/digest.txt)"
+            echo ">> Image published successfully: $PUBLISHED"
+            echo -n "$PUBLISHED" > /tmp/image.txt
         securityContext:
           privileged: true
         volumeMounts:
