@@ -5,7 +5,9 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -294,7 +296,7 @@ type IdleSession struct {
 
 func (s *Store) IdleSessions(ctx context.Context, limit int) ([]*IdleSession, error) {
 	rows, err := s.pool.Query(ctx,
-		`SELECT s.id::text, s.agent_uid, s.revision, s.namespace, s.atespace, s.last_activity, s.busy_since, now()
+		`SELECT s.id::text, s.agent_uid, s.revision, s.namespace, s.atespace, s.last_activity, s.busy_since, now(), r.spec
 		 FROM ateor_sessions s JOIN ateor_revisions r ON r.agent_uid = s.agent_uid AND r.revision = s.revision
 		 WHERE s.awake AND s.state = 'Ready' AND r.sleep_trigger = 'Idle'
 			AND s.last_activity <= now() - make_interval(secs => r.idle_seconds)
@@ -303,20 +305,18 @@ func (s *Store) IdleSessions(ctx context.Context, limit int) ([]*IdleSession, er
 	if err != nil {
 		return nil, err
 	}
-	sessions, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (*IdleSession, error) {
-		var i IdleSession
-		err := row.Scan(&i.ID, &i.AgentUID, &i.Revision, &i.Namespace, &i.Atespace, &i.LastActivity, &i.BusySince, &i.Now)
-		return &i, err
-	})
-	if err != nil {
-		return nil, err
-	}
-	for _, i := range sessions {
-		revision, err := s.Revision(ctx, i.AgentUID, i.Revision)
-		if err != nil {
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (*IdleSession, error) {
+		var (
+			i    IdleSession
+			spec []byte
+		)
+		if err := row.Scan(&i.ID, &i.AgentUID, &i.Revision, &i.Namespace, &i.Atespace, &i.LastActivity, &i.BusySince,
+			&i.Now, &spec); err != nil {
 			return nil, err
 		}
-		i.Spec = revision.Spec
-	}
-	return sessions, nil
+		if err := json.Unmarshal(spec, &i.Spec); err != nil {
+			return nil, fmt.Errorf("decode revision spec: %w", err)
+		}
+		return &i, nil
+	})
 }

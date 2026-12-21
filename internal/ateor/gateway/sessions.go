@@ -25,18 +25,37 @@ const maxRequestBytes = 4 << 10
 
 var requestIDPattern = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
 
-func describe(s *store.Session, actor *ateapi.Actor) apigen.Session {
+func describe(ctx context.Context, s *store.Session, actor *ateapi.Actor) apigen.Session {
 	id, _ := uuid.Parse(s.ID)
 	out := apigen.Session{Id: id, State: apigen.SessionState(s.State), Revision: s.Revision,
 		CreatedAt: s.CreatedAt, LastActivity: s.LastActivity}
 	if s.Message != "" {
 		out.Message = &s.Message
 	}
+	// A creator can be another session's id, which is all a caller in the project needs to use that session.
+	if requester(ctx) == managementCaller {
+		out.Creator = creatorOf(s.Creator)
+	}
 	if actor != nil {
 		state := actorState(actor)
 		out.Actor = &state
 	}
 	return out
+}
+
+func creatorOf(creator string) *apigen.SessionCreator {
+	kind, id, _ := strings.Cut(creator, ":")
+	switch kind {
+	case "component":
+		return &apigen.SessionCreator{Kind: apigen.SessionCreatorKindComponent, Id: id}
+	case "actor":
+		if _, session, ok := strings.Cut(id, "/"); ok {
+			return &apigen.SessionCreator{Kind: apigen.SessionCreatorKindSession, Id: session}
+		}
+	case "pod":
+		return &apigen.SessionCreator{Kind: apigen.SessionCreatorKindPod, Id: id}
+	}
+	return nil
 }
 
 func actorState(actor *ateapi.Actor) string {
@@ -73,8 +92,19 @@ func (g *Gateway) serveAPI(w http.ResponseWriter, r *http.Request, agent *store.
 	if len(parts) == 3 {
 		action = parts[2]
 	}
-	changes := (action == "" && r.Method == http.MethodDelete) || (action == "suspend" && r.Method == http.MethodPost)
-	if changes && session.Creator != from.String() {
+	change := ""
+	switch {
+	case action == "" && r.Method == http.MethodDelete:
+		change = "delete"
+	case (action == "suspend" || action == "wake") && r.Method == http.MethodPost:
+		change = action
+	}
+	if change != "" {
+		var done func()
+		w, done = g.audited(w, r, change, session)
+		defer done()
+	}
+	if (change == "delete" || change == "suspend") && session.Creator != from.String() {
 		g.fail(w, r, errNotCreator)
 		return
 	}
@@ -127,11 +157,16 @@ func (g *Gateway) createSession(w http.ResponseWriter, r *http.Request, agent *s
 	if !created {
 		// A create left half done by a replica that died is finished here.
 		if session.State != store.SessionCreating || session.Claimed {
-			writeJSON(w, http.StatusOK, describe(session, nil))
+			writeJSON(w, http.StatusOK, describe(r.Context(), session, nil))
 			return
 		}
-		if ok, err := g.store.Claim(r.Context(), session.ID, owner, g.cfg.ClaimTTL); err != nil || !ok {
-			writeJSON(w, http.StatusOK, describe(session, nil))
+		ok, err := g.store.Claim(r.Context(), session.ID, owner, g.cfg.ClaimTTL)
+		if err != nil {
+			g.fail(w, r, err)
+			return
+		}
+		if !ok {
+			writeJSON(w, http.StatusOK, describe(r.Context(), session, nil))
 			return
 		}
 	}
@@ -141,6 +176,7 @@ func (g *Gateway) createSession(w http.ResponseWriter, r *http.Request, agent *s
 	defer cancel()
 	if err := g.provision(ctx, agent, session, owner); err != nil {
 		g.log.Error("Session could not be created", "session", session.ID, "agent", agent.Name, "error", err)
+		g.audit(r.Context(), "create", session, "status", http.StatusBadGateway)
 		// The create may have run out of time, so the cleanup gets time of its own.
 		cleanup, cancelCleanup := context.WithTimeout(context.WithoutCancel(ctx), g.cfg.CreateTimeout)
 		defer cancelCleanup()
@@ -150,6 +186,9 @@ func (g *Gateway) createSession(w http.ResponseWriter, r *http.Request, agent *s
 		if err := g.store.SetState(cleanup, session.ID, store.SessionFailed, "The session's actor could not be set up."); err != nil {
 			g.log.Error("Session state could not be saved", "session", session.ID, "error", err)
 		}
+		if err := g.store.Release(cleanup, session.ID, owner); err != nil {
+			g.log.Error("Session claim could not be released", "session", session.ID, "error", err)
+		}
 		g.fail(w, r, &apiError{http.StatusBadGateway, apigen.ErrorCodeSessionFailed, "The session could not be created."})
 		return
 	}
@@ -158,7 +197,8 @@ func (g *Gateway) createSession(w http.ResponseWriter, r *http.Request, agent *s
 	if !created {
 		status = http.StatusOK
 	}
-	writeJSON(w, status, describe(session, nil))
+	g.audit(r.Context(), "create", session, "status", status)
+	writeJSON(w, status, describe(r.Context(), session, nil))
 }
 
 // The session is marked usable only after its egress policy is written.
@@ -192,11 +232,11 @@ func (g *Gateway) getSession(w http.ResponseWriter, r *http.Request, session *st
 		if substrate.IsNotFound(err) {
 			g.lost(r.Context(), session)
 		} else if err != nil {
-			g.fail(w, r, err)
+			g.fail(w, r, actorError(err))
 			return
 		}
 	}
-	writeJSON(w, http.StatusOK, describe(session, actor))
+	writeJSON(w, http.StatusOK, describe(r.Context(), session, actor))
 }
 
 // lost records that a session's actor is gone. It is never made again.
@@ -249,7 +289,7 @@ func (g *Gateway) suspendSession(w http.ResponseWriter, r *http.Request, session
 		g.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, describe(session, actor))
+	writeJSON(w, http.StatusOK, describe(r.Context(), session, actor))
 }
 
 // With idleSince set, suspend goes ahead only if the session saw no activity since then.
@@ -334,7 +374,7 @@ func (g *Gateway) wakeSession(w http.ResponseWriter, r *http.Request, session *s
 		g.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, describe(session, actor))
+	writeJSON(w, http.StatusOK, describe(r.Context(), session, actor))
 }
 
 func (g *Gateway) deleteSession(w http.ResponseWriter, r *http.Request, session *store.Session) {
@@ -362,7 +402,7 @@ func (g *Gateway) deleteSession(w http.ResponseWriter, r *http.Request, session 
 	}
 	g.activity.forget(session.ID)
 	if err := g.substrate.DeleteActor(ctx, session.Atespace, session.ID); err != nil {
-		g.fail(w, r, err)
+		g.fail(w, r, actorError(err))
 		return
 	}
 	if err := g.store.SetState(ctx, session.ID, store.SessionDeleted, "Deleted on request."); err != nil {
@@ -403,11 +443,16 @@ func (g *Gateway) serveSelf(w http.ResponseWriter, r *http.Request, from *caller
 		return
 	}
 	// The answer has to leave before the actor is frozen.
-	writeJSON(w, http.StatusAccepted, describe(session, nil))
+	writeJSON(w, http.StatusAccepted, describe(r.Context(), session, nil))
 	go func() {
 		defer func() { <-g.selfSuspends }()
-		if _, err := g.suspend(context.Background(), session.ID, session.Atespace, nil); err != nil && !errors.Is(err, errBusy) {
-			g.log.Error("Session could not suspend itself", "session", session.ID, "error", err)
+		ctx := asRequester(context.Background(), from.String())
+		if _, err := g.suspend(ctx, session.ID, session.Atespace, nil); err != nil {
+			if !errors.Is(err, errBusy) {
+				g.log.Error("Session could not suspend itself", "session", session.ID, "error", err)
+			}
+			return
 		}
+		g.audit(ctx, "suspend", session)
 	}()
 }

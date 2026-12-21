@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -25,15 +26,16 @@ import (
 // singletonName is the name Substrate gives the one policy an object can have.
 const singletonName = "default"
 
+const callTimeout = 30 * time.Second
+
+const workerPageSize = 1000
+
 // Config needs either ClientCertFile, a pod certificate bundle, or TokenFile, a ServiceAccount token.
 type Config struct {
-	Endpoint string
-	// ServerName defaults to the host of Endpoint.
-	ServerName     string
+	Endpoint       string
 	CAFile         string
 	ClientCertFile string
 	TokenFile      string
-	CallTimeout    time.Duration
 }
 
 type Client struct {
@@ -50,13 +52,9 @@ func Dial(cfg Config) (*Client, error) {
 	if (cfg.ClientCertFile == "") == (cfg.TokenFile == "") {
 		return nil, errors.New("substrate: set exactly one of a client certificate file and a token file")
 	}
-	serverName := cfg.ServerName
-	if serverName == "" {
-		host, _, err := net.SplitHostPort(cfg.Endpoint)
-		if err != nil {
-			return nil, fmt.Errorf("substrate: endpoint %q: %w", cfg.Endpoint, err)
-		}
-		serverName = host
+	serverName, _, err := net.SplitHostPort(cfg.Endpoint)
+	if err != nil {
+		return nil, fmt.Errorf("substrate: endpoint %q: %w", cfg.Endpoint, err)
 	}
 	tlsConfig, err := TLSConfig(cfg.CAFile, cfg.ClientCertFile, serverName)
 	if err != nil {
@@ -77,11 +75,7 @@ func Dial(cfg Config) (*Client, error) {
 	if err != nil {
 		return nil, fmt.Errorf("substrate: dial %q: %w", cfg.Endpoint, err)
 	}
-	timeout := cfg.CallTimeout
-	if timeout <= 0 {
-		timeout = 30 * time.Second
-	}
-	return &Client{api: ateapi.NewControlClient(conn), conn: conn, timeout: timeout}, nil
+	return &Client{api: ateapi.NewControlClient(conn), conn: conn, timeout: callTimeout}, nil
 }
 
 func (c *Client) Close() error {
@@ -163,6 +157,8 @@ func (tokenFile) RequireTransportSecurity() bool { return true }
 func IsNotFound(err error) bool { return status.Code(err) == codes.NotFound }
 
 func IsAlreadyExists(err error) bool { return status.Code(err) == codes.AlreadyExists }
+
+func IsInvalid(err error) bool { return status.Code(err) == codes.InvalidArgument }
 
 // IsNoRoom reports that no worker can take the actor right now.
 func IsNoRoom(err error) bool { return status.Code(err) == codes.ResourceExhausted }
@@ -248,6 +244,69 @@ func (c *Client) EnsureAtespaceRole(ctx context.Context, atespace, role string, 
 		Atespace: target, AccessPolicy: policy,
 	})
 	return err
+}
+
+// EnsureGlobalRole adds member to a global role and leaves every other grant alone.
+func (c *Client) EnsureGlobalRole(ctx context.Context, role, member string) error {
+	ctx, cancel := c.ctx(ctx)
+	defer cancel()
+	get := &ateapi.GetGlobalAccessPolicyRequest{Name: singletonName}
+	policy, err := c.api.GetGlobalAccessPolicy(ctx, get)
+	if IsNotFound(err) {
+		_, err = c.api.CreateGlobalAccessPolicy(ctx, &ateapi.CreateGlobalAccessPolicyRequest{
+			AccessPolicy: &ateapi.AccessPolicy{
+				Metadata: &ateapi.ResourceMetadata{Name: singletonName},
+				Bindings: []*ateapi.Binding{{Role: role, Members: []string{member}}},
+			},
+		})
+		if !IsAlreadyExists(err) {
+			return err
+		}
+		policy, err = c.api.GetGlobalAccessPolicy(ctx, get)
+	}
+	if err != nil {
+		return err
+	}
+	var binding *ateapi.Binding
+	for _, b := range policy.GetBindings() {
+		if b.GetRole() != role {
+			continue
+		}
+		if slices.Contains(b.GetMembers(), member) {
+			return nil
+		}
+		binding = b
+	}
+	if binding == nil {
+		binding = &ateapi.Binding{Role: role}
+		policy.Bindings = append(policy.Bindings, binding)
+	}
+	binding.Members = append(binding.Members, member)
+	_, err = c.api.UpdateGlobalAccessPolicy(ctx, &ateapi.UpdateGlobalAccessPolicyRequest{AccessPolicy: policy})
+	return err
+}
+
+// PoolWorkers returns the workers of one pool. Substrate lists workers of every pool together.
+func (c *Client) PoolWorkers(ctx context.Context, namespace, pool string) ([]*ateapi.Worker, error) {
+	ctx, cancel := c.ctx(ctx)
+	defer cancel()
+	var out []*ateapi.Worker
+	req := &ateapi.ListWorkersRequest{Options: &ateapi.ListOptions{PageSize: workerPageSize}}
+	for {
+		resp, err := c.api.ListWorkers(ctx, req)
+		if err != nil {
+			return nil, err
+		}
+		for _, w := range resp.GetWorkers() {
+			if w.GetWorkerNamespace() == namespace && w.GetWorkerPool() == pool {
+				out = append(out, w)
+			}
+		}
+		if resp.GetNextPageToken() == "" {
+			return out, nil
+		}
+		req.Options.PageToken = resp.GetNextPageToken()
+	}
 }
 
 func sameMembers(a, b []string) bool {

@@ -168,10 +168,6 @@ func (s *Store) AgentByName(ctx context.Context, namespace, name string) (*Agent
 	return agents[0], nil
 }
 
-func (s *Store) Agent(ctx context.Context, uid string) (*Agent, error) {
-	return scanAgent(s.pool.QueryRow(ctx, "SELECT "+agentColumns+" FROM ateor_agents WHERE uid = $1", uid))
-}
-
 // MarkAgentDeleting stops new sessions on an agent.
 func (s *Store) MarkAgentDeleting(ctx context.Context, uid string) error {
 	_, err := s.pool.Exec(ctx, "UPDATE ateor_agents SET deleting = true, updated_at = now() WHERE uid = $1", uid)

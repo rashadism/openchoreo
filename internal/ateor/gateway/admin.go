@@ -202,13 +202,15 @@ func contains(values []string, want string) bool {
 func (g *Gateway) AdminHandler(auth *AdminAuth) http.Handler {
 	mux := http.NewServeMux()
 	changes := make(chan struct{}, maxAdminChanges)
-	change := func(next func(http.ResponseWriter, *http.Request, *store.Session)) http.HandlerFunc {
+	change := func(action string, next func(http.ResponseWriter, *http.Request, *store.Session)) http.HandlerFunc {
 		return g.adminSession(func(w http.ResponseWriter, r *http.Request, session *store.Session) {
+			w, done := g.audited(w, r, action, session)
+			defer done()
 			select {
 			case changes <- struct{}{}:
 				defer func() { <-changes }()
 			default:
-				g.tooMany(w, r)
+				g.fail(w, r, errTooMany)
 				return
 			}
 			next(w, r, session)
@@ -219,15 +221,16 @@ func (g *Gateway) AdminHandler(auth *AdminAuth) http.Handler {
 	const base = template + "/sessions"
 	mux.HandleFunc("GET "+base, g.adminAgent(g.listSessions))
 	mux.HandleFunc("GET "+base+"/{id}", g.adminSession(g.getSession))
-	mux.HandleFunc("POST "+base+"/{id}/suspend", change(g.suspendSession))
-	mux.HandleFunc("POST "+base+"/{id}/wake", change(g.wakeSession))
-	mux.HandleFunc("DELETE "+base+"/{id}", change(g.deleteSession))
+	mux.HandleFunc("POST "+base+"/{id}/suspend", change("suspend", g.suspendSession))
+	mux.HandleFunc("POST "+base+"/{id}/wake", change("wake", g.wakeSession))
+	mux.HandleFunc("DELETE "+base+"/{id}", change("delete", g.deleteSession))
+	mux.HandleFunc("GET /v1alpha1/namespaces/{namespace}/workerpools/{name}/workers", g.listWorkers)
 
 	requests := make(chan struct{}, maxAdminRequests)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ok, err := auth.allowed(r.Context(), r)
 		if errors.Is(err, errTooMany) {
-			g.tooMany(w, r)
+			g.fail(w, r, errTooMany)
 			return
 		}
 		if err != nil {
@@ -243,16 +246,11 @@ func (g *Gateway) AdminHandler(auth *AdminAuth) http.Handler {
 		case requests <- struct{}{}:
 			defer func() { <-requests }()
 		default:
-			g.tooMany(w, r)
+			g.fail(w, r, errTooMany)
 			return
 		}
-		mux.ServeHTTP(w, r)
+		mux.ServeHTTP(w, r.WithContext(asRequester(r.Context(), managementCaller)))
 	})
-}
-
-func (g *Gateway) tooMany(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Retry-After", retryAfter)
-	g.fail(w, r, errTooMany)
 }
 
 func (g *Gateway) adminAgent(next func(http.ResponseWriter, *http.Request, *store.Agent)) http.HandlerFunc {
@@ -406,7 +404,7 @@ func (g *Gateway) listSessions(w http.ResponseWriter, r *http.Request, agent *st
 	wg.Wait()
 
 	for i, s := range sessions {
-		item := describe(s, nil)
+		item := describe(r.Context(), s, nil)
 		if states[i] != "" {
 			item.Actor = &states[i]
 		}

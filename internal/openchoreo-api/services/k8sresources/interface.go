@@ -40,4 +40,5 @@ type Service interface {
 	SuspendAteSession(ctx context.Context, namespaceName, releaseBindingName, sessionID string) (*models.AteSession, error)
 	WakeAteSession(ctx context.Context, namespaceName, releaseBindingName, sessionID string) (*models.AteSession, error)
 	DeleteAteSession(ctx context.Context, namespaceName, releaseBindingName, sessionID string) error
+	ListAteWorkerPools(ctx context.Context, namespaceName, projectReleaseBindingName string) ([]models.AteWorkerPool, error)
 }

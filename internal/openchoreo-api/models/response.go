@@ -457,13 +457,22 @@ type ResourcePodLogsResponse struct {
 
 // AteSession is one session of a component that runs on Agent Substrate.
 type AteSession struct {
-	ID           string    `json:"id"`
-	State        string    `json:"state"`
-	ActorState   string    `json:"actorState,omitempty"`
-	Revision     string    `json:"revision"`
-	Message      string    `json:"message,omitempty"`
-	CreatedAt    time.Time `json:"createdAt"`
-	LastActivity time.Time `json:"lastActivity"`
+	ID           string             `json:"id"`
+	State        string             `json:"state"`
+	ActorState   string             `json:"actorState,omitempty"`
+	Revision     string             `json:"revision"`
+	Message      string             `json:"message,omitempty"`
+	Creator      *AteSessionCreator `json:"creator,omitempty"`
+	CreatedAt    time.Time          `json:"createdAt"`
+	LastActivity time.Time          `json:"lastActivity"`
+}
+
+// AteSessionCreator is who started a session.
+type AteSessionCreator struct {
+	Kind string `json:"kind"`
+	ID   string `json:"id"`
+	// Name is the component's name, while the component exists.
+	Name string `json:"name,omitempty"`
 }
 
 // AteSessionList is one page of sessions.
@@ -495,6 +504,30 @@ type AteSessionCounts struct {
 	Awake     int `json:"awake"`
 	Suspended int `json:"suspended"`
 	Failed    int `json:"failed"`
+}
+
+// AteWorkerPool is an Agent Substrate worker pool of a project, in one environment.
+type AteWorkerPool struct {
+	Name      string      `json:"name"`
+	Namespace string      `json:"namespace"`
+	Replicas  int         `json:"replicas"`
+	Workers   []AteWorker `json:"workers"`
+}
+
+type AteWorker struct {
+	Name      string             `json:"name"`
+	State     string             `json:"state"`
+	Pod       string             `json:"pod"`
+	Node      string             `json:"node"`
+	CreatedAt time.Time          `json:"createdAt"`
+	Capacity  AteWorkerResources `json:"capacity"`
+	Allocated AteWorkerResources `json:"allocated"`
+}
+
+type AteWorkerResources struct {
+	Actors        int   `json:"actors"`
+	CPUMillicores int64 `json:"cpuMillicores"`
+	MemoryBytes   int64 `json:"memoryBytes"`
 }
 
 // CronJobTriggerResponse describes the Job created from a manual cronjob trigger.

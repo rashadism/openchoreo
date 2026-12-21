@@ -18,9 +18,7 @@
               "type": "string"
             }
           },
-          "required": [
-            "app"
-          ],
+          "required": [],
           "title": "podLabels",
           "type": "object"
         },
@@ -129,7 +127,7 @@
           "additionalProperties": true,
           "properties": {
             "limits": {
-              "additionalProperties": false,
+              "additionalProperties": true,
               "properties": {
                 "memory": {
                   "default": "256Mi",
@@ -137,14 +135,12 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "memory"
-              ],
+              "required": [],
               "title": "limits",
               "type": "object"
             },
             "requests": {
-              "additionalProperties": false,
+              "additionalProperties": true,
               "properties": {
                 "cpu": {
                   "default": "50m",
@@ -157,18 +153,12 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "cpu",
-                "memory"
-              ],
+              "required": [],
               "title": "requests",
               "type": "object"
             }
           },
-          "required": [
-            "requests",
-            "limits"
-          ],
+          "required": [],
           "title": "resources",
           "type": "object"
         }
@@ -226,7 +216,7 @@
           "additionalProperties": true,
           "properties": {
             "limits": {
-              "additionalProperties": false,
+              "additionalProperties": true,
               "properties": {
                 "memory": {
                   "default": "512Mi",
@@ -234,14 +224,12 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "memory"
-              ],
+              "required": [],
               "title": "limits",
               "type": "object"
             },
             "requests": {
-              "additionalProperties": false,
+              "additionalProperties": true,
               "properties": {
                 "cpu": {
                   "default": "100m",
@@ -254,18 +242,12 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "cpu",
-                "memory"
-              ],
+              "required": [],
               "title": "requests",
               "type": "object"
             }
           },
-          "required": [
-            "requests",
-            "limits"
-          ],
+          "required": [],
           "title": "resources",
           "type": "object"
         }

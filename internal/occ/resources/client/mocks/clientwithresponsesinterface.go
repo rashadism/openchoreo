@@ -18080,6 +18080,81 @@ func (_c *MockClientWithResponsesInterface_ListObservabilityPlanesWithResponse_C
 	return _c
 }
 
+// ListProjectReleaseBindingAteWorkerPoolsWithResponse provides a mock function with given fields: ctx, namespaceName, projectReleaseBindingName, reqEditors
+func (_m *MockClientWithResponsesInterface) ListProjectReleaseBindingAteWorkerPoolsWithResponse(ctx context.Context, namespaceName string, projectReleaseBindingName string, reqEditors ...gen.RequestEditorFn) (*gen.ListProjectReleaseBindingAteWorkerPoolsResp, error) {
+	_va := make([]interface{}, len(reqEditors))
+	for _i := range reqEditors {
+		_va[_i] = reqEditors[_i]
+	}
+	var _ca []interface{}
+	_ca = append(_ca, ctx, namespaceName, projectReleaseBindingName)
+	_ca = append(_ca, _va...)
+	ret := _m.Called(_ca...)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ListProjectReleaseBindingAteWorkerPoolsWithResponse")
+	}
+
+	var r0 *gen.ListProjectReleaseBindingAteWorkerPoolsResp
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, ...gen.RequestEditorFn) (*gen.ListProjectReleaseBindingAteWorkerPoolsResp, error)); ok {
+		return rf(ctx, namespaceName, projectReleaseBindingName, reqEditors...)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, ...gen.RequestEditorFn) *gen.ListProjectReleaseBindingAteWorkerPoolsResp); ok {
+		r0 = rf(ctx, namespaceName, projectReleaseBindingName, reqEditors...)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*gen.ListProjectReleaseBindingAteWorkerPoolsResp)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, string, string, ...gen.RequestEditorFn) error); ok {
+		r1 = rf(ctx, namespaceName, projectReleaseBindingName, reqEditors...)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockClientWithResponsesInterface_ListProjectReleaseBindingAteWorkerPoolsWithResponse_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ListProjectReleaseBindingAteWorkerPoolsWithResponse'
+type MockClientWithResponsesInterface_ListProjectReleaseBindingAteWorkerPoolsWithResponse_Call struct {
+	*mock.Call
+}
+
+// ListProjectReleaseBindingAteWorkerPoolsWithResponse is a helper method to define mock.On call
+//   - ctx context.Context
+//   - namespaceName string
+//   - projectReleaseBindingName string
+//   - reqEditors ...gen.RequestEditorFn
+func (_e *MockClientWithResponsesInterface_Expecter) ListProjectReleaseBindingAteWorkerPoolsWithResponse(ctx interface{}, namespaceName interface{}, projectReleaseBindingName interface{}, reqEditors ...interface{}) *MockClientWithResponsesInterface_ListProjectReleaseBindingAteWorkerPoolsWithResponse_Call {
+	return &MockClientWithResponsesInterface_ListProjectReleaseBindingAteWorkerPoolsWithResponse_Call{Call: _e.mock.On("ListProjectReleaseBindingAteWorkerPoolsWithResponse",
+		append([]interface{}{ctx, namespaceName, projectReleaseBindingName}, reqEditors...)...)}
+}
+
+func (_c *MockClientWithResponsesInterface_ListProjectReleaseBindingAteWorkerPoolsWithResponse_Call) Run(run func(ctx context.Context, namespaceName string, projectReleaseBindingName string, reqEditors ...gen.RequestEditorFn)) *MockClientWithResponsesInterface_ListProjectReleaseBindingAteWorkerPoolsWithResponse_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		variadicArgs := make([]gen.RequestEditorFn, len(args)-3)
+		for i, a := range args[3:] {
+			if a != nil {
+				variadicArgs[i] = a.(gen.RequestEditorFn)
+			}
+		}
+		run(args[0].(context.Context), args[1].(string), args[2].(string), variadicArgs...)
+	})
+	return _c
+}
+
+func (_c *MockClientWithResponsesInterface_ListProjectReleaseBindingAteWorkerPoolsWithResponse_Call) Return(_a0 *gen.ListProjectReleaseBindingAteWorkerPoolsResp, _a1 error) *MockClientWithResponsesInterface_ListProjectReleaseBindingAteWorkerPoolsWithResponse_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockClientWithResponsesInterface_ListProjectReleaseBindingAteWorkerPoolsWithResponse_Call) RunAndReturn(run func(context.Context, string, string, ...gen.RequestEditorFn) (*gen.ListProjectReleaseBindingAteWorkerPoolsResp, error)) *MockClientWithResponsesInterface_ListProjectReleaseBindingAteWorkerPoolsWithResponse_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // ListProjectReleaseBindingsWithResponse provides a mock function with given fields: ctx, namespaceName, params, reqEditors
 func (_m *MockClientWithResponsesInterface) ListProjectReleaseBindingsWithResponse(ctx context.Context, namespaceName string, params *gen.ListProjectReleaseBindingsParams, reqEditors ...gen.RequestEditorFn) (*gen.ListProjectReleaseBindingsResp, error) {
 	_va := make([]interface{}, len(reqEditors))

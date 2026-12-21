@@ -158,7 +158,7 @@ func TestAteSessions(t *testing.T) {
 					assert.Equal(t, "No worker has room.", busy.Message)
 					assert.Equal(t, 2, busy.RetryAfter)
 				}},
-			{"a data plane that is not connected", http.StatusServiceUnavailable, "no agent available\n",
+			{"a data plane that is not connected", http.StatusBadGateway, "proxy request failed: no agents found for plane\n",
 				func(t *testing.T, err error) {
 					var busy *AteBusyError
 					require.ErrorAs(t, err, &busy)

@@ -20,6 +20,7 @@ import (
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
+	atev1alpha1 "github.com/openchoreo/openchoreo/api/ate/v1alpha1"
 	openchoreov1alpha1 "github.com/openchoreo/openchoreo/api/v1alpha1"
 	"github.com/openchoreo/openchoreo/internal/labels"
 )
@@ -526,14 +527,14 @@ func getAteTemplateHealth(obj *unstructured.Unstructured) (openchoreov1alpha1.He
 	}
 	for _, c := range conditions {
 		condition, ok := c.(map[string]any)
-		if !ok || condition["type"] != "Ready" {
+		if !ok || condition["type"] != atev1alpha1.ConditionReady {
 			continue
 		}
 		switch condition["status"] {
 		case string(metav1.ConditionTrue):
 			return openchoreov1alpha1.HealthStatusHealthy, nil
 		case string(metav1.ConditionFalse):
-			if condition["reason"] == ateTemplateReasonProgressing {
+			if condition["reason"] == atev1alpha1.ReasonProgressing {
 				return openchoreov1alpha1.HealthStatusProgressing, nil
 			}
 			return openchoreov1alpha1.HealthStatusDegraded, nil

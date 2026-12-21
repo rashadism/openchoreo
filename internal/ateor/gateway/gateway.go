@@ -60,6 +60,7 @@ type Substrate interface {
 	SuspendActor(ctx context.Context, atespace, name string) (*ateapi.Actor, error)
 	ResumeActor(ctx context.Context, atespace, name string) (*ateapi.Actor, error)
 	SetEgressPolicy(ctx context.Context, atespace, name string, rules []*ateapi.EgressRule) error
+	PoolWorkers(ctx context.Context, namespace, pool string) ([]*ateapi.Worker, error)
 }
 
 type Store interface {
@@ -68,7 +69,6 @@ type Store interface {
 	SessionsPage(ctx context.Context, agentUID string, limit int, after string) ([]*store.Session, error)
 	SessionCounts(ctx context.Context, agentUID string) (map[string]store.SessionCounts, error)
 	Revisions(ctx context.Context, agentUID string) ([]*store.Revision, error)
-	Agent(ctx context.Context, uid string) (*store.Agent, error)
 	Revision(ctx context.Context, agentUID, revision string) (*store.Revision, error)
 	CreateSession(ctx context.Context, agentUID, creator, requestID, owner string,
 		claim time.Duration) (*store.Session, bool, error)
@@ -157,6 +157,43 @@ func (c *caller) String() string {
 	return "pod:" + c.namespace + "/" + c.pod
 }
 
+type requesterKey struct{}
+
+// managementCaller is the requester on the management listener, where openchoreo-api has checked the user.
+const managementCaller = "management"
+
+func asRequester(ctx context.Context, who string) context.Context {
+	return context.WithValue(ctx, requesterKey{}, who)
+}
+
+func requester(ctx context.Context) string {
+	who, _ := ctx.Value(requesterKey{}).(string)
+	return who
+}
+
+// audit is the record of who changed a session and how it ended.
+func (g *Gateway) audit(ctx context.Context, action string, session *store.Session, outcome ...any) {
+	args := append([]any{"action", action, "session", session.ID, "namespace", session.Namespace,
+		"by", requester(ctx)}, outcome...)
+	g.log.Info("Session change", args...)
+}
+
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (s *statusRecorder) WriteHeader(status int) {
+	s.status = status
+	s.ResponseWriter.WriteHeader(status)
+}
+
+func (g *Gateway) audited(w http.ResponseWriter, r *http.Request, action string,
+	session *store.Session) (http.ResponseWriter, func()) {
+	rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+	return rec, func() { g.audit(r.Context(), action, session, "status", rec.status) }
+}
+
 // retryAfter is the wait, in seconds, asked of a caller that is told to try again.
 const retryAfter = "2"
 
@@ -190,6 +227,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		g.fail(w, r, err)
 		return
 	}
+	r = r.WithContext(asRequester(r.Context(), from.String()))
 	if selfCall {
 		g.serveSelf(w, r, from)
 		return
@@ -317,10 +355,13 @@ func (g *Gateway) agentFor(r *http.Request, from *caller) (*store.Agent, error) 
 func (g *Gateway) fail(w http.ResponseWriter, r *http.Request, err error) {
 	var api *apiError
 	if !errors.As(err, &api) {
+		if errors.Is(err, context.Canceled) {
+			return
+		}
 		g.log.Error("Request failed", "error", err, "path", r.URL.Path)
 		api = &apiError{http.StatusInternalServerError, apigen.ErrorCodeInternal, "The gateway could not handle the request."}
 	}
-	if api.status == http.StatusServiceUnavailable {
+	if api.status == http.StatusServiceUnavailable || api.status == http.StatusTooManyRequests {
 		w.Header().Set("Retry-After", retryAfter)
 	}
 	var body apigen.Error

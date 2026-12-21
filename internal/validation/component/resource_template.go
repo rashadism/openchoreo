@@ -103,7 +103,7 @@ func ValidateWorkloadResources(workloadType string, resources []v1alpha1.Resourc
 		allErrs = append(allErrs, field.Invalid(
 			basePath,
 			fmt.Sprintf("%d resources", workloadTypeMatchCount),
-			fmt.Sprintf("must have exactly one resource with kind matching workloadType %q, found %d", workloadType, workloadTypeMatchCount)))
+			fmt.Sprintf("%s, found %d", missingPrimaryResourceMessage(workloadType), workloadTypeMatchCount)))
 	}
 
 	return allErrs

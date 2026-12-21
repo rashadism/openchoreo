@@ -36,6 +36,13 @@ const (
 	ErrorCodeUpstreamError      ErrorCode = "UPSTREAM_ERROR"
 )
 
+// Defines values for SessionCreatorKind.
+const (
+	SessionCreatorKindComponent SessionCreatorKind = "Component"
+	SessionCreatorKindPod       SessionCreatorKind = "Pod"
+	SessionCreatorKindSession   SessionCreatorKind = "Session"
+)
+
 // Defines values for SessionState.
 const (
 	SessionStateCreating SessionState = "Creating"
@@ -75,6 +82,10 @@ type Session struct {
 	Actor     *string   `json:"actor,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`
 
+	// Creator Who started the session. Returned by the management endpoints only, since the id of a
+	// session is what a caller needs to use it.
+	Creator *SessionCreator `json:"creator,omitempty"`
+
 	// Id The session's id. Send it in the `X-Session-Id` header on calls to the agent.
 	Id openapi_types.UUID `json:"id"`
 
@@ -91,6 +102,18 @@ type Session struct {
 	// `Lost` sessions are over: the sandbox could not be set up, or is gone.
 	State SessionState `json:"state"`
 }
+
+// SessionCreator Who started the session. Returned by the management endpoints only, since the id of a
+// session is what a caller needs to use it.
+type SessionCreator struct {
+	// Id The component's UID, the id of the session whose agent started this one, or the
+	// namespace and name of a pod that belongs to no component.
+	Id   string             `json:"id"`
+	Kind SessionCreatorKind `json:"kind"`
+}
+
+// SessionCreatorKind defines model for SessionCreator.Kind.
+type SessionCreatorKind string
 
 // SessionState `Ready` sessions take calls, whether their sandbox is running or suspended. `Failed` and
 // `Lost` sessions are over: the sandbox could not be set up, or is gone.

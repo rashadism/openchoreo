@@ -567,6 +567,66 @@ func (_c *MockService_ListAteSessions_Call) RunAndReturn(run func(context.Contex
 	return _c
 }
 
+// ListAteWorkerPools provides a mock function with given fields: ctx, namespaceName, projectReleaseBindingName
+func (_m *MockService) ListAteWorkerPools(ctx context.Context, namespaceName string, projectReleaseBindingName string) ([]models.AteWorkerPool, error) {
+	ret := _m.Called(ctx, namespaceName, projectReleaseBindingName)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ListAteWorkerPools")
+	}
+
+	var r0 []models.AteWorkerPool
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, string, string) ([]models.AteWorkerPool, error)); ok {
+		return rf(ctx, namespaceName, projectReleaseBindingName)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, string, string) []models.AteWorkerPool); ok {
+		r0 = rf(ctx, namespaceName, projectReleaseBindingName)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]models.AteWorkerPool)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, string, string) error); ok {
+		r1 = rf(ctx, namespaceName, projectReleaseBindingName)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockService_ListAteWorkerPools_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ListAteWorkerPools'
+type MockService_ListAteWorkerPools_Call struct {
+	*mock.Call
+}
+
+// ListAteWorkerPools is a helper method to define mock.On call
+//   - ctx context.Context
+//   - namespaceName string
+//   - projectReleaseBindingName string
+func (_e *MockService_Expecter) ListAteWorkerPools(ctx interface{}, namespaceName interface{}, projectReleaseBindingName interface{}) *MockService_ListAteWorkerPools_Call {
+	return &MockService_ListAteWorkerPools_Call{Call: _e.mock.On("ListAteWorkerPools", ctx, namespaceName, projectReleaseBindingName)}
+}
+
+func (_c *MockService_ListAteWorkerPools_Call) Run(run func(ctx context.Context, namespaceName string, projectReleaseBindingName string)) *MockService_ListAteWorkerPools_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(string), args[2].(string))
+	})
+	return _c
+}
+
+func (_c *MockService_ListAteWorkerPools_Call) Return(_a0 []models.AteWorkerPool, _a1 error) *MockService_ListAteWorkerPools_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockService_ListAteWorkerPools_Call) RunAndReturn(run func(context.Context, string, string) ([]models.AteWorkerPool, error)) *MockService_ListAteWorkerPools_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // SuspendAteSession provides a mock function with given fields: ctx, namespaceName, releaseBindingName, sessionID
 func (_m *MockService) SuspendAteSession(ctx context.Context, namespaceName string, releaseBindingName string, sessionID string) (*models.AteSession, error) {
 	ret := _m.Called(ctx, namespaceName, releaseBindingName, sessionID)

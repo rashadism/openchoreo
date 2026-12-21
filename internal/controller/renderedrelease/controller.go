@@ -49,8 +49,6 @@ const (
 
 	ateAPIGroup     = "ate.openchoreo.dev"
 	ateTemplateKind = "AteTemplate"
-	// ateTemplateReasonProgressing is the Ready reason while an AteTemplate's revision is being built.
-	ateTemplateReasonProgressing = "Progressing"
 
 	// reasonProgressDeadlineExceeded is the Deployment Progressing condition reason
 	// Kubernetes sets when a rollout exceeds progressDeadlineSeconds.

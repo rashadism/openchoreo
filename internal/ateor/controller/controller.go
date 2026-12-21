@@ -15,7 +15,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
@@ -30,6 +29,7 @@ import (
 
 	atev1alpha1 "github.com/openchoreo/openchoreo/api/ate/v1alpha1"
 	"github.com/openchoreo/openchoreo/internal/ateor/store"
+	"github.com/openchoreo/openchoreo/internal/ateor/substrate"
 	"github.com/openchoreo/openchoreo/internal/labels"
 )
 
@@ -37,16 +37,13 @@ const (
 	finalizer  = "ate.openchoreo.dev/cleanup"
 	fieldOwner = "ateor-controller"
 
-	reasonReady       = "Ready"
-	reasonProgressing = "Progressing"
-	reasonInvalidSpec = "InvalidSpec"
-	reasonBuildFailed = "BuildFailed"
-
 	// gatewayRole lets ateor-gateway manage actors and their egress policies.
 	gatewayRole = "editor"
+	// workerViewRole is global, since Substrate has no narrower role that lists workers.
+	workerViewRole = "viewer"
 
-	buildPollInterval = 3 * time.Second
-	maxBuildAttempts  = 3
+	pollInterval     = 3 * time.Second
+	maxBuildAttempts = 3
 	// buildDeadline is how long a revision's first start may take.
 	buildDeadline = 15 * time.Minute
 	// resyncInterval is how often a ready agent is checked for a grant or template that was removed.
@@ -59,6 +56,7 @@ type Substrate interface {
 	EnsureAtespace(ctx context.Context, name string) error
 	DeleteAtespace(ctx context.Context, name string) error
 	EnsureAtespaceRole(ctx context.Context, atespace, role string, members []string) error
+	EnsureGlobalRole(ctx context.Context, role, member string) error
 	GetActorTemplate(ctx context.Context, atespace, name string) (*ateapi.ActorTemplate, error)
 	CreateActorTemplate(ctx context.Context, template *ateapi.ActorTemplate) (*ateapi.ActorTemplate, error)
 	DeleteActorTemplate(ctx context.Context, atespace, name string) error
@@ -87,7 +85,6 @@ type Store interface {
 type Reconciler struct {
 	client.Client
 	APIReader client.Reader
-	Scheme    *runtime.Scheme
 	Store     Store
 	Substrate Substrate
 	Grants    GrantConfig
@@ -133,7 +130,8 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		spec, err = revisionSpec(&obj.Spec)
 	}
 	if err != nil {
-		return ctrl.Result{}, r.setStatus(ctx, &obj, "", metav1.ConditionFalse, reasonInvalidSpec, err.Error())
+		return ctrl.Result{RequeueAfter: resyncInterval},
+			r.setStatus(ctx, &obj, "", metav1.ConditionFalse, atev1alpha1.ReasonInvalidSpec, err.Error())
 	}
 	prefix, owner := ownerOf(r.Owners, &obj)
 	revision, err := revisionOf(obj.UID, prefix+"-"+owner, template, spec)
@@ -169,9 +167,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	switch row.State {
 	case store.RevisionReady:
 		// Without its template no session of the revision can start, whatever the row says.
-		if _, err := r.Substrate.GetActorTemplate(ctx, atespace, template.Metadata.Name); isNotFound(err) {
+		if _, err := r.Substrate.GetActorTemplate(ctx, atespace, template.Metadata.Name); substrate.IsNotFound(err) {
 			if err := r.Store.UpdateRevision(ctx, agent.UID, revision, store.RevisionBuilding, "",
-				"The actor template was removed", row.Attempts); err != nil {
+				"The actor template was removed", 0); err != nil {
 				return ctrl.Result{}, err
 			}
 			return ctrl.Result{Requeue: true}, nil
@@ -182,9 +180,10 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 			return ctrl.Result{}, err
 		}
 		return ctrl.Result{RequeueAfter: resyncInterval}, r.setStatus(ctx, &obj, revision, metav1.ConditionTrue,
-			reasonReady, "Sessions start on revision "+revision)
+			atev1alpha1.ReasonReady, "Sessions start on revision "+revision)
 	case store.RevisionFailed:
-		return ctrl.Result{}, r.setStatus(ctx, &obj, revision, metav1.ConditionFalse, reasonBuildFailed, row.Message)
+		return ctrl.Result{RequeueAfter: resyncInterval},
+			r.setStatus(ctx, &obj, revision, metav1.ConditionFalse, atev1alpha1.ReasonBuildFailed, row.Message)
 	}
 	return r.build(ctx, &obj, template, row)
 }
@@ -194,17 +193,18 @@ func (r *Reconciler) build(ctx context.Context, obj *atev1alpha1.AteTemplate, te
 	row *store.Revision) (ctrl.Result, error) {
 	atespace, name := template.Metadata.Atespace, template.Metadata.Name
 	current, err := r.Substrate.GetActorTemplate(ctx, atespace, name)
-	if isNotFound(err) {
+	if substrate.IsNotFound(err) {
 		current, err = r.Substrate.CreateActorTemplate(ctx, template)
-		if isAlreadyExists(err) {
+		if substrate.IsAlreadyExists(err) {
 			current, err = r.Substrate.GetActorTemplate(ctx, atespace, name)
 		}
-		if isInvalid(err) {
+		if substrate.IsInvalid(err) {
 			if err := r.Store.UpdateRevision(ctx, row.AgentUID, row.Revision, store.RevisionFailed, "",
 				err.Error(), row.Attempts); err != nil {
 				return ctrl.Result{}, err
 			}
-			return ctrl.Result{}, r.setStatus(ctx, obj, row.Revision, metav1.ConditionFalse, reasonBuildFailed, err.Error())
+			return ctrl.Result{RequeueAfter: resyncInterval},
+				r.setStatus(ctx, obj, row.Revision, metav1.ConditionFalse, atev1alpha1.ReasonBuildFailed, err.Error())
 		}
 	}
 	if err != nil {
@@ -213,13 +213,19 @@ func (r *Reconciler) build(ctx context.Context, obj *atev1alpha1.AteTemplate, te
 
 	golden := current.GetStatus().GetGoldenSnapshotStatus()
 	uid := current.GetMetadata().GetUid()
-	if golden.GetGoldenTag().GetName() == "" && golden.GetErrorMessage() == "" && time.Since(row.CreatedAt) > buildDeadline {
+	// A template made again after a failure or a removal gets the full time.
+	started := row.CreatedAt
+	if created := current.GetMetadata().GetCreateTime(); created.IsValid() {
+		started = created.AsTime()
+	}
+	if golden.GetGoldenTag().GetName() == "" && golden.GetErrorMessage() == "" && time.Since(started) > buildDeadline {
 		message := fmt.Sprintf("The first start did not finish within %s", buildDeadline)
 		if err := r.Store.UpdateRevision(ctx, row.AgentUID, row.Revision, store.RevisionFailed, uid, message,
 			row.Attempts); err != nil {
 			return ctrl.Result{}, err
 		}
-		return ctrl.Result{}, r.setStatus(ctx, obj, row.Revision, metav1.ConditionFalse, reasonBuildFailed, message)
+		return ctrl.Result{RequeueAfter: resyncInterval},
+			r.setStatus(ctx, obj, row.Revision, metav1.ConditionFalse, atev1alpha1.ReasonBuildFailed, message)
 	}
 	switch {
 	case golden.GetGoldenTag().GetName() != "":
@@ -230,8 +236,8 @@ func (r *Reconciler) build(ctx context.Context, obj *atev1alpha1.AteTemplate, te
 		if err := r.Store.SetReadyRevision(ctx, row.AgentUID, row.Revision); err != nil {
 			return ctrl.Result{}, err
 		}
-		return ctrl.Result{}, r.setStatus(ctx, obj, row.Revision, metav1.ConditionTrue, reasonReady,
-			"Sessions start on revision "+row.Revision)
+		return ctrl.Result{RequeueAfter: resyncInterval}, r.setStatus(ctx, obj, row.Revision, metav1.ConditionTrue,
+			atev1alpha1.ReasonReady, "Sessions start on revision "+row.Revision)
 
 	case golden.GetErrorMessage() != "":
 		// A failed golden snapshot is final for its template, so a retry needs a new one.
@@ -242,7 +248,8 @@ func (r *Reconciler) build(ctx context.Context, obj *atev1alpha1.AteTemplate, te
 				message, attempts); err != nil {
 				return ctrl.Result{}, err
 			}
-			return ctrl.Result{}, r.setStatus(ctx, obj, row.Revision, metav1.ConditionFalse, reasonBuildFailed, message)
+			return ctrl.Result{RequeueAfter: resyncInterval},
+				r.setStatus(ctx, obj, row.Revision, metav1.ConditionFalse, atev1alpha1.ReasonBuildFailed, message)
 		}
 		if err := r.Substrate.DeleteActorTemplate(ctx, atespace, name); err != nil {
 			return ctrl.Result{}, err
@@ -252,11 +259,11 @@ func (r *Reconciler) build(ctx context.Context, obj *atev1alpha1.AteTemplate, te
 			return ctrl.Result{}, err
 		}
 	}
-	if err := r.setStatus(ctx, obj, row.Revision, metav1.ConditionFalse, reasonProgressing,
+	if err := r.setStatus(ctx, obj, row.Revision, metav1.ConditionFalse, atev1alpha1.ReasonProgressing,
 		"Building revision "+row.Revision); err != nil {
 		return ctrl.Result{}, err
 	}
-	return ctrl.Result{RequeueAfter: buildPollInterval}, nil
+	return ctrl.Result{RequeueAfter: pollInterval}, nil
 }
 
 func (r *Reconciler) ensureAtespace(ctx context.Context, ns *corev1.Namespace) (string, error) {
@@ -270,7 +277,11 @@ func (r *Reconciler) ensureAtespace(ctx context.Context, ns *corev1.Namespace) (
 	if err := r.Substrate.EnsureAtespace(ctx, atespace); err != nil {
 		return "", err
 	}
-	return atespace, r.Substrate.EnsureAtespaceRole(ctx, atespace, gatewayRole, []string{"user:" + r.GatewayPrincipal})
+	gateway := "user:" + r.GatewayPrincipal
+	if err := r.Substrate.EnsureGlobalRole(ctx, workerViewRole, gateway); err != nil {
+		return "", err
+	}
+	return atespace, r.Substrate.EnsureAtespaceRole(ctx, atespace, gatewayRole, []string{gateway})
 }
 
 // grantSelector picks out the Secrets OpenChoreo rendered for the project environment.
@@ -362,7 +373,7 @@ func (r *Reconciler) finalize(ctx context.Context, obj *atev1alpha1.AteTemplate)
 	for _, s := range sessions {
 		// A session the gateway is working on is left to it, or a create in progress would leave its actor behind.
 		if s.Claimed {
-			return ctrl.Result{RequeueAfter: buildPollInterval}, nil
+			return ctrl.Result{RequeueAfter: pollInterval}, nil
 		}
 	}
 	for _, s := range sessions {
@@ -400,7 +411,7 @@ func (r *Reconciler) finalize(ctx context.Context, obj *atev1alpha1.AteTemplate)
 	if done, err := r.removeAtespaces(ctx, obj.Namespace); err != nil {
 		return ctrl.Result{}, err
 	} else if !done {
-		return ctrl.Result{RequeueAfter: buildPollInterval}, nil
+		return ctrl.Result{RequeueAfter: pollInterval}, nil
 	}
 
 	controllerutil.RemoveFinalizer(obj, finalizer)
@@ -434,7 +445,7 @@ func (r *Reconciler) removeAtespaces(ctx context.Context, namespace string) (boo
 			return false, err
 		}
 		if err := r.Substrate.DeleteAtespace(ctx, a.Atespace); err != nil {
-			if isNotEmpty(err) {
+			if substrate.IsRefused(err) {
 				log.FromContext(ctx).Info("Atespace is still emptying", "atespace", a.Atespace)
 				return false, nil
 			}
@@ -457,7 +468,7 @@ func (r *NamespaceReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 	if err != nil || done {
 		return ctrl.Result{}, err
 	}
-	return ctrl.Result{RequeueAfter: buildPollInterval}, nil
+	return ctrl.Result{RequeueAfter: pollInterval}, nil
 }
 
 func (r *NamespaceReconciler) SetupWithManager(mgr ctrl.Manager) error {

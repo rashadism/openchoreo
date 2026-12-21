@@ -971,6 +971,9 @@ type ClientInterface interface {
 	// DeleteGitSecret request
 	DeleteGitSecret(ctx context.Context, namespaceName NamespaceNameParam, gitSecretName GitSecretNameParam, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ListProjectReleaseBindingAteWorkerPools request
+	ListProjectReleaseBindingAteWorkerPools(ctx context.Context, namespaceName NamespaceNameParam, projectReleaseBindingName ProjectReleaseBindingNameParam, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetReleaseBindingAteTemplate request
 	GetReleaseBindingAteTemplate(ctx context.Context, namespaceName NamespaceNameParam, releaseBindingName ReleaseBindingNameParam, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -4880,6 +4883,18 @@ func (c *Client) CreateGitSecret(ctx context.Context, namespaceName NamespaceNam
 
 func (c *Client) DeleteGitSecret(ctx context.Context, namespaceName NamespaceNameParam, gitSecretName GitSecretNameParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewDeleteGitSecretRequest(c.Server, namespaceName, gitSecretName)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ListProjectReleaseBindingAteWorkerPools(ctx context.Context, namespaceName NamespaceNameParam, projectReleaseBindingName ProjectReleaseBindingNameParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListProjectReleaseBindingAteWorkerPoolsRequest(c.Server, namespaceName, projectReleaseBindingName)
 	if err != nil {
 		return nil, err
 	}
@@ -17668,6 +17683,47 @@ func NewDeleteGitSecretRequest(server string, namespaceName NamespaceNameParam, 
 	return req, nil
 }
 
+// NewListProjectReleaseBindingAteWorkerPoolsRequest generates requests for ListProjectReleaseBindingAteWorkerPools
+func NewListProjectReleaseBindingAteWorkerPoolsRequest(server string, namespaceName NamespaceNameParam, projectReleaseBindingName ProjectReleaseBindingNameParam) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "namespaceName", runtime.ParamLocationPath, namespaceName)
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "projectReleaseBindingName", runtime.ParamLocationPath, projectReleaseBindingName)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1alpha1/namespaces/%s/projectreleasebindings/%s/ateworkerpools", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewGetReleaseBindingAteTemplateRequest generates requests for GetReleaseBindingAteTemplate
 func NewGetReleaseBindingAteTemplateRequest(server string, namespaceName NamespaceNameParam, releaseBindingName ReleaseBindingNameParam) (*http.Request, error) {
 	var err error
@@ -19321,6 +19377,9 @@ type ClientWithResponsesInterface interface {
 
 	// DeleteGitSecretWithResponse request
 	DeleteGitSecretWithResponse(ctx context.Context, namespaceName NamespaceNameParam, gitSecretName GitSecretNameParam, reqEditors ...RequestEditorFn) (*DeleteGitSecretResp, error)
+
+	// ListProjectReleaseBindingAteWorkerPoolsWithResponse request
+	ListProjectReleaseBindingAteWorkerPoolsWithResponse(ctx context.Context, namespaceName NamespaceNameParam, projectReleaseBindingName ProjectReleaseBindingNameParam, reqEditors ...RequestEditorFn) (*ListProjectReleaseBindingAteWorkerPoolsResp, error)
 
 	// GetReleaseBindingAteTemplateWithResponse request
 	GetReleaseBindingAteTemplateWithResponse(ctx context.Context, namespaceName NamespaceNameParam, releaseBindingName ReleaseBindingNameParam, reqEditors ...RequestEditorFn) (*GetReleaseBindingAteTemplateResp, error)
@@ -25694,6 +25753,35 @@ func (r DeleteGitSecretResp) StatusCode() int {
 	return 0
 }
 
+type ListProjectReleaseBindingAteWorkerPoolsResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *AteWorkerPoolList
+	JSON401      *Unauthorized
+	JSON403      *Forbidden
+	JSON404      *NotFound
+	JSON429      *TooManyRequests
+	JSON500      *InternalError
+	JSON501      *NotImplemented
+	JSON504      *GatewayTimeout
+}
+
+// Status returns HTTPResponse.Status
+func (r ListProjectReleaseBindingAteWorkerPoolsResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListProjectReleaseBindingAteWorkerPoolsResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
 type GetReleaseBindingAteTemplateResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -28944,6 +29032,15 @@ func (c *ClientWithResponses) DeleteGitSecretWithResponse(ctx context.Context, n
 		return nil, err
 	}
 	return ParseDeleteGitSecretResp(rsp)
+}
+
+// ListProjectReleaseBindingAteWorkerPoolsWithResponse request returning *ListProjectReleaseBindingAteWorkerPoolsResp
+func (c *ClientWithResponses) ListProjectReleaseBindingAteWorkerPoolsWithResponse(ctx context.Context, namespaceName NamespaceNameParam, projectReleaseBindingName ProjectReleaseBindingNameParam, reqEditors ...RequestEditorFn) (*ListProjectReleaseBindingAteWorkerPoolsResp, error) {
+	rsp, err := c.ListProjectReleaseBindingAteWorkerPools(ctx, namespaceName, projectReleaseBindingName, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListProjectReleaseBindingAteWorkerPoolsResp(rsp)
 }
 
 // GetReleaseBindingAteTemplateWithResponse request returning *GetReleaseBindingAteTemplateResp
@@ -42863,6 +42960,81 @@ func ParseDeleteGitSecretResp(rsp *http.Response) (*DeleteGitSecretResp, error) 
 			return nil, err
 		}
 		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListProjectReleaseBindingAteWorkerPoolsResp parses an HTTP response from a ListProjectReleaseBindingAteWorkerPoolsWithResponse call
+func ParseListProjectReleaseBindingAteWorkerPoolsResp(rsp *http.Response) (*ListProjectReleaseBindingAteWorkerPoolsResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListProjectReleaseBindingAteWorkerPoolsResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest AteWorkerPoolList
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest TooManyRequests
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest InternalError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest NotImplemented
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 504:
+		var dest GatewayTimeout
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON504 = &dest
 
 	}
 

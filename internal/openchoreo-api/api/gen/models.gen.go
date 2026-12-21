@@ -25,6 +25,13 @@ const (
 	ActionInfoLowestScopeResource  ActionInfoLowestScope = "resource"
 )
 
+// Defines values for AteSessionCreatorKind.
+const (
+	AteSessionCreatorKindComponent AteSessionCreatorKind = "Component"
+	AteSessionCreatorKindPod       AteSessionCreatorKind = "Pod"
+	AteSessionCreatorKindSession   AteSessionCreatorKind = "Session"
+)
+
 // Defines values for AuthzRoleBindingSpecEffect.
 const (
 	AuthzRoleBindingSpecEffectAllow AuthzRoleBindingSpecEffect = "allow"
@@ -598,6 +605,9 @@ type AteSession struct {
 	ActorState *string   `json:"actorState,omitempty"`
 	CreatedAt  time.Time `json:"createdAt"`
 
+	// Creator Who started a session: a component of the project, or the agent of another session, which is how a chain of sub-agents is followed.
+	Creator *AteSessionCreator `json:"creator,omitempty"`
+
 	// Id Session ID. The caller that started the session uses it to reach it.
 	Id string `json:"id"`
 
@@ -623,6 +633,19 @@ type AteSessionCounts struct {
 	Suspended int `json:"suspended"`
 	Total     int `json:"total"`
 }
+
+// AteSessionCreator Who started a session: a component of the project, or the agent of another session, which is how a chain of sub-agents is followed.
+type AteSessionCreator struct {
+	// Id The component's UID, the ID of the session whose agent started this one, or the namespace and name of a pod that belongs to no component.
+	Id   string                `json:"id"`
+	Kind AteSessionCreatorKind `json:"kind"`
+
+	// Name The component's name. Absent when the component no longer exists.
+	Name *string `json:"name,omitempty"`
+}
+
+// AteSessionCreatorKind defines model for AteSessionCreator.Kind.
+type AteSessionCreatorKind string
 
 // AteSessionList defines model for AteSessionList.
 type AteSessionList struct {
@@ -667,6 +690,53 @@ type AteTemplateStatus struct {
 
 	// Revisions Newest first
 	Revisions []AteTemplateRevision `json:"revisions"`
+}
+
+// AteWorker defines model for AteWorker.
+type AteWorker struct {
+	// Allocated What a worker can hold, or what the actors placed on it take up
+	Allocated AteWorkerResources `json:"allocated"`
+
+	// Capacity What a worker can hold, or what the actors placed on it take up
+	Capacity  AteWorkerResources `json:"capacity"`
+	CreatedAt time.Time          `json:"createdAt"`
+	Name      string             `json:"name"`
+
+	// Node The node the worker's pod runs on
+	Node string `json:"node"`
+
+	// Pod Name of the worker's pod
+	Pod string `json:"pod"`
+
+	// State active, draining or unavailable. Only an active worker takes new actors.
+	State string `json:"state"`
+}
+
+// AteWorkerPool An Agent Substrate worker pool of a project, in one environment
+type AteWorkerPool struct {
+	// Name Name of the WorkerPool in the data plane
+	Name string `json:"name"`
+
+	// Namespace The data plane namespace the WorkerPool is in
+	Namespace string `json:"namespace"`
+
+	// Replicas How many workers the pool is set to run
+	Replicas int `json:"replicas"`
+
+	// Workers The workers Agent Substrate has registered for the pool
+	Workers []AteWorker `json:"workers"`
+}
+
+// AteWorkerPoolList defines model for AteWorkerPoolList.
+type AteWorkerPoolList struct {
+	Items []AteWorkerPool `json:"items"`
+}
+
+// AteWorkerResources What a worker can hold, or what the actors placed on it take up
+type AteWorkerResources struct {
+	Actors        int   `json:"actors"`
+	CpuMillicores int64 `json:"cpuMillicores"`
+	MemoryBytes   int64 `json:"memoryBytes"`
 }
 
 // AuditLogsFeature Audit trail read path

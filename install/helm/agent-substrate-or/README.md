@@ -99,7 +99,7 @@ The call from the cluster agent to `ateor-gateway` stays inside the cluster and 
 
 ## Declaring an agent
 
-An agent is a Component of type `ate/agent` in a project of type `with-agents`. [`samples/demo`](https://github.com/rashadism/substrate-openchoreo-samples/tree/main/samples/demo) in the samples repository has a project with two agents, a regular service and a component that calls an agent.
+An agent is a Component of type `ate/agent` in a project of type `with-agents`. [`samples/demo`](https://github.com/rashadism/substrate-openchoreo-samples/tree/main/samples/demo) in the samples repository has a project with an agent and a web page that calls it.
 
 The image must be pinned by digest. One built from source by the build workflows in `samples/getting-started` already is. CPU, memory and durations are written as strings, such as `"1"`, `512Mi` and `10m`. An agent's container has to:
 

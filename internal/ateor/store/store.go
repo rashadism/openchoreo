@@ -84,12 +84,9 @@ CREATE TABLE IF NOT EXISTS ateor_sessions (
 	created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
 	deleted_at    TIMESTAMPTZ
 );
-ALTER TABLE ateor_sessions DROP CONSTRAINT IF EXISTS ateor_sessions_agent_uid_request_id_key;
-DROP INDEX IF EXISTS ateor_sessions_request;
 CREATE UNIQUE INDEX IF NOT EXISTS ateor_sessions_live_request ON ateor_sessions (agent_uid, creator, request_id)
 	WHERE ` + liveSession + `;
 CREATE INDEX IF NOT EXISTS ateor_sessions_awake ON ateor_sessions (last_activity) WHERE awake AND state = 'Ready';
-CREATE INDEX IF NOT EXISTS ateor_sessions_agent ON ateor_sessions (agent_uid);
 CREATE INDEX IF NOT EXISTS ateor_sessions_listing ON ateor_sessions (agent_uid, created_at DESC, id DESC)
 	WHERE state <> 'Deleted';
 `

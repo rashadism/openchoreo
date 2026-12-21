@@ -366,6 +366,8 @@ components:
         message:
           type: string
           description: Why the session is in its state, when there is something to say
+        creator:
+          $ref: '#/components/schemas/SessionCreator'
         createdAt:
           type: string
           format: date-time
@@ -373,6 +375,22 @@ components:
           type: string
           format: date-time
           description: When the session was last called or last reported work
+
+    SessionCreator:
+      type: object
+      description: |
+        Who started the session. Returned by the management endpoints only, since the id of a
+        session is what a caller needs to use it.
+      required: [kind, id]
+      properties:
+        kind:
+          type: string
+          enum: [Component, Session, Pod]
+        id:
+          type: string
+          description: |
+            The component's UID, the id of the session whose agent started this one, or the
+            namespace and name of a pod that belongs to no component.
 
     SessionState:
       type: string

@@ -261,6 +261,10 @@ func (f *fakeSubstrate) ResumeActor(ctx context.Context, atespace, name string) 
 	return f.GetActor(ctx, atespace, name)
 }
 
+func (f *fakeSubstrate) PoolWorkers(context.Context, string, string) ([]*ateapi.Worker, error) {
+	return nil, nil
+}
+
 func (f *fakeSubstrate) SetEgressPolicy(_ context.Context, atespace, name string, rules []*ateapi.EgressRule) error {
 	if f.failRule {
 		return errors.New("policy refused")

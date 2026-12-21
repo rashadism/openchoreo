@@ -129,6 +129,7 @@ var RESTExemptions = map[string]string{
 	"ListNamespaces":                              reasonRead,
 	"ListObservabilityAlertsNotificationChannels": reasonRead,
 	"ListObservabilityPlanes":                     reasonRead,
+	"ListProjectReleaseBindingAteWorkerPools":     reasonRead,
 	"ListProjectReleaseBindings":                  reasonRead,
 	"ListProjectReleases":                         reasonRead,
 	"ListProjectTypes":                            reasonRead,

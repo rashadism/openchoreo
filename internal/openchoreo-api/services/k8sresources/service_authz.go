@@ -21,6 +21,7 @@ import (
 
 const (
 	resourceTypeReleaseBinding         = "releasebinding"
+	resourceTypeProjectReleaseBinding  = "projectreleasebinding"
 	resourceTypeComponent              = "component"
 	resourceTypeEndpointReleaseBinding = "endpointreleasebinding"
 	resourceTypeEndpoint               = "endpoint"
@@ -217,6 +218,33 @@ func (s *k8sResourcesServiceWithAuthz) DeleteAteSession(ctx context.Context, nam
 		return err
 	}
 	return s.internal.DeleteAteSession(ctx, namespaceName, releaseBindingName, sessionID)
+}
+
+func (s *k8sResourcesServiceWithAuthz) ListAteWorkerPools(ctx context.Context, namespaceName, projectReleaseBindingName string) ([]models.AteWorkerPool, error) {
+	prb := &openchoreov1alpha1.ProjectReleaseBinding{}
+	if err := s.k8sClient.Get(ctx, client.ObjectKey{Namespace: namespaceName, Name: projectReleaseBindingName}, prb); err != nil {
+		if client.IgnoreNotFound(err) == nil {
+			return nil, ErrProjectReleaseBindingNotFound
+		}
+		return nil, fmt.Errorf("failed to get project release binding: %w", err)
+	}
+	if err := s.authz.Check(ctx, services.CheckRequest{
+		Action:       authz.ActionViewProjectReleaseBinding,
+		ResourceType: resourceTypeProjectReleaseBinding,
+		ResourceID:   projectReleaseBindingName,
+		Hierarchy:    authz.ResourceHierarchy{Namespace: namespaceName, Project: prb.Spec.Owner.ProjectName},
+		Context: authz.Context{Resource: authz.ResourceAttribute{
+			Environment: services.FormatDualScopedResourceName(namespaceName, prb.Spec.Environment, false),
+		}},
+	}); err != nil {
+		return nil, err
+	}
+	pools, err := s.internal.ListAteWorkerPools(ctx, namespaceName, projectReleaseBindingName)
+	if err != nil {
+		return nil, err
+	}
+	audit.SetReturned(ctx, audit.Returned{Count: len(pools)})
+	return pools, nil
 }
 
 // checkReleaseBindingAuthz fetches the release binding and checks view authorization.

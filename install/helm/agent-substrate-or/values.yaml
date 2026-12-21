@@ -238,6 +238,9 @@ clusterAgent:
   #   type: string
   # @schema
   podLabels:
+    # @schema
+    # type: string
+    # @schema
     app: cluster-agent
 
 # @schema
@@ -284,10 +287,27 @@ controller:
   # additionalProperties: true
   # @schema
   resources:
+    # @schema
+    # type: object
+    # additionalProperties: true
+    # @schema
     requests:
+      # @schema
+      # type: string
+      # @schema
       cpu: 50m
+      # @schema
+      # type: string
+      # @schema
       memory: 64Mi
+    # @schema
+    # type: object
+    # additionalProperties: true
+    # @schema
     limits:
+      # @schema
+      # type: string
+      # @schema
       memory: 256Mi
 
 # @schema
@@ -334,8 +354,25 @@ gateway:
   # additionalProperties: true
   # @schema
   resources:
+    # @schema
+    # type: object
+    # additionalProperties: true
+    # @schema
     requests:
+      # @schema
+      # type: string
+      # @schema
       cpu: 100m
+      # @schema
+      # type: string
+      # @schema
       memory: 128Mi
+    # @schema
+    # type: object
+    # additionalProperties: true
+    # @schema
     limits:
+      # @schema
+      # type: string
+      # @schema
       memory: 512Mi

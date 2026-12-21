@@ -4710,6 +4710,44 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /api/v1alpha1/namespaces/{namespaceName}/projectreleasebindings/{projectReleaseBindingName}/ateworkerpools:
+    get:
+      operationId: listProjectReleaseBindingAteWorkerPools
+      summary: List the Agent Substrate worker pools of a project in an environment
+      description: >-
+        Returns the Agent Substrate worker pools the project release binding rendered, with the
+        workers of each and what is placed on them. The list is empty when the project's type renders
+        no worker pool.
+
+
+        Answers 501 when Agent Substrate support is not enabled in the control plane, or is not
+        installed in the environment's data plane.
+      tags: [ProjectReleaseBindings]
+      parameters:
+        - $ref: '#/components/parameters/NamespaceNameParam'
+        - $ref: '#/components/parameters/ProjectReleaseBindingNameParam'
+      responses:
+        '200':
+          description: The worker pools and their workers
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AteWorkerPoolList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+        '504':
+          $ref: '#/components/responses/GatewayTimeout'
+
   /api/v1alpha1/namespaces/{namespaceName}/releasebindings/{releaseBindingName}/atetemplate:
     get:
       operationId: getReleaseBindingAteTemplate
@@ -13770,6 +13808,8 @@ components:
         message:
           type: string
           description: Why the session is in its state, when there is something to say
+        creator:
+          $ref: "#/components/schemas/AteSessionCreator"
         createdAt:
           type: string
           format: date-time
@@ -13777,6 +13817,28 @@ components:
           type: string
           format: date-time
           description: When the session last served a call or reported work
+
+    AteSessionCreator:
+      type: object
+      description: >-
+        Who started a session: a component of the project, or the agent of another session, which
+        is how a chain of sub-agents is followed.
+      required:
+        - kind
+        - id
+      properties:
+        kind:
+          type: string
+          enum: [Component, Session, Pod]
+        id:
+          type: string
+          description: >-
+            The component's UID, the ID of the session whose agent started this one, or the
+            namespace and name of a pod that belongs to no component.
+        name:
+          type: string
+          description: The component's name. Absent when the component no longer exists.
+          example: "helpdesk-web"
 
     AteSessionList:
       type: object
@@ -13868,6 +13930,88 @@ components:
         failed:
           type: integer
           description: Sessions that could not be set up or whose sandbox is gone
+
+    AteWorkerPoolList:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AteWorkerPool'
+
+    AteWorkerPool:
+      type: object
+      description: An Agent Substrate worker pool of a project, in one environment
+      required:
+        - name
+        - namespace
+        - replicas
+        - workers
+      properties:
+        name:
+          type: string
+          description: Name of the WorkerPool in the data plane
+        namespace:
+          type: string
+          description: The data plane namespace the WorkerPool is in
+        replicas:
+          type: integer
+          description: How many workers the pool is set to run
+        workers:
+          type: array
+          description: The workers Agent Substrate has registered for the pool
+          items:
+            $ref: '#/components/schemas/AteWorker'
+
+    AteWorker:
+      type: object
+      required:
+        - name
+        - state
+        - pod
+        - node
+        - createdAt
+        - capacity
+        - allocated
+      properties:
+        name:
+          type: string
+        state:
+          type: string
+          description: active, draining or unavailable. Only an active worker takes new actors.
+          example: "active"
+        pod:
+          type: string
+          description: Name of the worker's pod
+        node:
+          type: string
+          description: The node the worker's pod runs on
+        createdAt:
+          type: string
+          format: date-time
+        capacity:
+          $ref: '#/components/schemas/AteWorkerResources'
+        allocated:
+          $ref: '#/components/schemas/AteWorkerResources'
+
+    AteWorkerResources:
+      type: object
+      description: What a worker can hold, or what the actors placed on it take up
+      required:
+        - actors
+        - cpuMillicores
+        - memoryBytes
+      properties:
+        actors:
+          type: integer
+        cpuMillicores:
+          type: integer
+          format: int64
+        memoryBytes:
+          type: integer
+          format: int64
 
     K8sResourceTreeResponse:
       type: object

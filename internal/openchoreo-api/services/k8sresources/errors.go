@@ -9,6 +9,7 @@ var (
 	ErrReleaseBindingNotFound = errors.New("release binding not found")
 	// ErrEndpointReleaseBindingNotFound means the endpoint release binding does not exist.
 	ErrEndpointReleaseBindingNotFound = errors.New("endpoint release binding not found")
+	ErrProjectReleaseBindingNotFound  = errors.New("project release binding not found")
 	ErrRenderedReleaseNotFound        = errors.New("rendered release not found")
 	ErrComponentReleaseNotFound       = errors.New("component release not found")
 	ErrEnvironmentNotFound            = errors.New("environment not found")

@@ -51,6 +51,8 @@ func (h *Handler) ateSessionFailure(err error) ateSessionFailure {
 		return ateSessionFailure{status: http.StatusBadRequest, message: "The limit or cursor is not valid"}
 	case errors.Is(err, k8sresourcessvc.ErrReleaseBindingNotFound):
 		return ateSessionFailure{status: http.StatusNotFound, resource: "ReleaseBinding"}
+	case errors.Is(err, k8sresourcessvc.ErrProjectReleaseBindingNotFound):
+		return ateSessionFailure{status: http.StatusNotFound, resource: "ProjectReleaseBinding"}
 	case errors.Is(err, k8sresourcessvc.ErrComponentReleaseNotFound):
 		return ateSessionFailure{status: http.StatusNotFound, resource: "ComponentRelease"}
 	case errors.Is(err, k8sresourcessvc.ErrRenderedReleaseNotFound):
@@ -93,6 +95,12 @@ func toGenAteSession(s models.AteSession) gen.AteSession {
 	}
 	if s.Message != "" {
 		out.Message = &s.Message
+	}
+	if s.Creator != nil {
+		out.Creator = &gen.AteSessionCreator{Kind: gen.AteSessionCreatorKind(s.Creator.Kind), Id: s.Creator.ID}
+		if s.Creator.Name != "" {
+			out.Creator.Name = &s.Creator.Name
+		}
 	}
 	return out
 }
@@ -337,4 +345,49 @@ func (h *Handler) DeleteReleaseBindingAteSession(
 		return gen.DeleteReleaseBindingAteSession500JSONResponse{InternalErrorJSONResponse: internalError()}, nil
 	}
 	return gen.DeleteReleaseBindingAteSession204Response{}, nil
+}
+
+// ListProjectReleaseBindingAteWorkerPools returns the Agent Substrate worker pools of a project in an environment.
+func (h *Handler) ListProjectReleaseBindingAteWorkerPools(
+	ctx context.Context,
+	request gen.ListProjectReleaseBindingAteWorkerPoolsRequestObject,
+) (gen.ListProjectReleaseBindingAteWorkerPoolsResponseObject, error) {
+	if !h.ateEnabled() {
+		return gen.ListProjectReleaseBindingAteWorkerPools501JSONResponse{NotImplementedJSONResponse: notImplemented(ateDisabledMessage)}, nil
+	}
+	pools, err := h.services.K8sResourcesService.ListAteWorkerPools(ctx, request.NamespaceName, request.ProjectReleaseBindingName)
+	if err != nil {
+		f := h.ateSessionFailure(err)
+		switch f.status {
+		case http.StatusForbidden:
+			return gen.ListProjectReleaseBindingAteWorkerPools403JSONResponse{ForbiddenJSONResponse: forbidden()}, nil
+		case http.StatusNotFound:
+			return gen.ListProjectReleaseBindingAteWorkerPools404JSONResponse{NotFoundJSONResponse: notFound(f.resource)}, nil
+		case http.StatusTooManyRequests:
+			return gen.ListProjectReleaseBindingAteWorkerPools429JSONResponse{TooManyRequestsJSONResponse: tooManyRequests(f.message, f.retryAfter)}, nil
+		case http.StatusGatewayTimeout:
+			return gen.ListProjectReleaseBindingAteWorkerPools504JSONResponse{GatewayTimeoutJSONResponse: gatewayTimeout(f.message)}, nil
+		case http.StatusNotImplemented:
+			return gen.ListProjectReleaseBindingAteWorkerPools501JSONResponse{NotImplementedJSONResponse: notImplemented(f.message)}, nil
+		}
+		return gen.ListProjectReleaseBindingAteWorkerPools500JSONResponse{InternalErrorJSONResponse: internalError()}, nil
+	}
+	out := gen.AteWorkerPoolList{Items: make([]gen.AteWorkerPool, 0, len(pools))}
+	for _, p := range pools {
+		item := gen.AteWorkerPool{Name: p.Name, Namespace: p.Namespace, Replicas: p.Replicas,
+			Workers: make([]gen.AteWorker, 0, len(p.Workers))}
+		for _, w := range p.Workers {
+			item.Workers = append(item.Workers, gen.AteWorker{
+				Name: w.Name, State: w.State, Pod: w.Pod, Node: w.Node, CreatedAt: w.CreatedAt,
+				Capacity:  toGenAteWorkerResources(w.Capacity),
+				Allocated: toGenAteWorkerResources(w.Allocated),
+			})
+		}
+		out.Items = append(out.Items, item)
+	}
+	return gen.ListProjectReleaseBindingAteWorkerPools200JSONResponse(out), nil
+}
+
+func toGenAteWorkerResources(r models.AteWorkerResources) gen.AteWorkerResources {
+	return gen.AteWorkerResources{Actors: r.Actors, CpuMillicores: r.CPUMillicores, MemoryBytes: r.MemoryBytes}
 }

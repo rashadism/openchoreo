@@ -65,10 +65,19 @@ func (a *activity) end(entry *sessionActivity) {
 	entry.dirty = true
 }
 
-// forget drops a session, so the next request asks the database again.
+// forget makes the next request ask the database again.
 func (a *activity) forget(id string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	a.drop(id)
+}
+
+// drop keeps an entry with requests in flight, so the session still counts as busy.
+func (a *activity) drop(id string) {
+	if s, ok := a.sessions[id]; ok && s.inFlight > 0 {
+		s.touched = time.Time{}
+		return
+	}
 	delete(a.sessions, id)
 }
 
@@ -109,7 +118,7 @@ func (a *activity) flushed(asked, recorded []string, at time.Time) {
 	}
 	for _, id := range asked {
 		if _, ok := kept[id]; !ok {
-			delete(a.sessions, id)
+			a.drop(id)
 		}
 	}
 }

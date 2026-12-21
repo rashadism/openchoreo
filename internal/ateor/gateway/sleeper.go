@@ -127,13 +127,21 @@ func (g *Gateway) sleepOne(ctx context.Context, s *store.IdleSession) {
 		}
 		g.log.Info("Session has reported work for longer than allowed, suspending it", "session", s.ID)
 		// Reporting work moved the activity time, so the check is against now.
-		if _, err := g.suspend(ctx, s.ID, s.Atespace, nil); err != nil && !errors.Is(err, errBusy) {
+		_, err = g.suspend(ctx, s.ID, s.Atespace, nil)
+		switch {
+		case err == nil:
+			g.audit(asRequester(ctx, "busy limit"), "suspend", &s.Session)
+		case !errors.Is(err, errBusy):
 			g.log.Error("Session could not be suspended", "session", s.ID, "error", err)
 		}
 		return
 	}
 
-	if _, err := g.suspend(ctx, s.ID, s.Atespace, &s.LastActivity); err != nil && !errors.Is(err, errBusy) {
+	_, err = g.suspend(ctx, s.ID, s.Atespace, &s.LastActivity)
+	switch {
+	case err == nil:
+		g.audit(asRequester(ctx, "idle"), "suspend", &s.Session)
+	case !errors.Is(err, errBusy):
 		g.log.Error("Idle session could not be suspended", "session", s.ID, "error", err)
 		g.postpone(ctx, s.ID)
 	}

@@ -41,6 +41,7 @@ type ateTarget struct {
 	name      string
 	// The data plane refuses the call unless the AteTemplate is this component's.
 	componentUID string
+	project      string
 }
 
 func (t *ateTarget) query(values url.Values) string {
@@ -101,7 +102,40 @@ func (s *k8sResourcesService) ListAteSessions(ctx context.Context, namespaceName
 	for i := range list.Items {
 		out.Items = append(out.Items, ateSessionModel(&list.Items[i]))
 	}
+	if err := s.nameCreators(ctx, namespaceName, target.project, out.Items); err != nil {
+		return nil, err
+	}
 	return out, nil
+}
+
+// nameCreators adds the name of each creator that is a component of the sessions' own project.
+func (s *k8sResourcesService) nameCreators(ctx context.Context, namespaceName, project string, sessions []models.AteSession) error {
+	wanted := false
+	for i := range sessions {
+		if c := sessions[i].Creator; c != nil && c.Kind == string(apigen.SessionCreatorKindComponent) {
+			wanted = true
+			break
+		}
+	}
+	if !wanted {
+		return nil
+	}
+	var components openchoreov1alpha1.ComponentList
+	if err := s.k8sClient.List(ctx, &components, client.InNamespace(namespaceName)); err != nil {
+		return fmt.Errorf("failed to list components: %w", err)
+	}
+	names := make(map[string]string, len(components.Items))
+	for i := range components.Items {
+		if c := &components.Items[i]; c.Spec.Owner.ProjectName == project {
+			names[string(c.UID)] = c.Name
+		}
+	}
+	for i := range sessions {
+		if c := sessions[i].Creator; c != nil && c.Kind == string(apigen.SessionCreatorKindComponent) {
+			c.Name = names[c.ID]
+		}
+	}
+	return nil
 }
 
 // GetAteSession returns one session.
@@ -143,8 +177,11 @@ func (s *k8sResourcesService) ateSessionCall(ctx context.Context, namespaceName,
 	if err := s.callAteGateway(ctx, target, method, path, target.query(nil), &session); err != nil {
 		return nil, err
 	}
-	out := ateSessionModel(&session)
-	return &out, nil
+	out := []models.AteSession{ateSessionModel(&session)}
+	if err := s.nameCreators(ctx, namespaceName, target.project, out); err != nil {
+		return nil, err
+	}
+	return &out[0], nil
 }
 
 // The workload type comes from the frozen ComponentRelease, so other types never reach the data plane.
@@ -207,7 +244,8 @@ func (s *k8sResourcesService) resolveAteTarget(ctx context.Context, namespaceNam
 			if rs.Namespace != expected || target != nil {
 				return nil, ErrAteTemplateAmbiguous
 			}
-			target = &ateTarget{plane: rc.plane, namespace: rs.Namespace, name: rs.Name, componentUID: string(component.UID)}
+			target = &ateTarget{plane: rc.plane, namespace: rs.Namespace, name: rs.Name,
+				componentUID: string(component.UID), project: rb.Spec.Owner.ProjectName}
 		}
 	}
 	if target == nil {
@@ -239,6 +277,9 @@ func ateSessionModel(g *apigen.Session) models.AteSession {
 	}
 	if g.Message != nil {
 		out.Message = *g.Message
+	}
+	if g.Creator != nil {
+		out.Creator = &models.AteSessionCreator{Kind: string(g.Creator.Kind), ID: g.Creator.Id}
 	}
 	return out
 }
@@ -303,6 +344,9 @@ func (s *k8sResourcesService) callAteGateway(ctx context.Context, target *ateTar
 			}
 		}
 		return busy
+	case http.StatusBadGateway:
+		// ateor-gateway's own 502 carries a code, so this one is the cluster gateway failing to reach an agent.
+		return &AteBusyError{RetryAfter: 1, Message: "The environment's data plane is not connected. Try again shortly"}
 	case http.StatusGatewayTimeout:
 		return ErrAteTimeout
 	}

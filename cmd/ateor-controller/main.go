@@ -130,7 +130,6 @@ func run(metricsAddr, probeAddr string, leaderElect bool, api substrate.Config, 
 	reconciler := &controller.Reconciler{
 		Client:           mgr.GetClient(),
 		APIReader:        mgr.GetAPIReader(),
-		Scheme:           mgr.GetScheme(),
 		Store:            db,
 		Substrate:        ate,
 		Grants:           grants,

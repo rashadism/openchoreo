@@ -204,6 +204,11 @@ type AteTemplateStatus struct {
 const (
 	// ConditionReady is true once the desired revision can start sessions.
 	ConditionReady = "Ready"
+
+	ReasonReady       = "Ready"
+	ReasonProgressing = "Progressing"
+	ReasonInvalidSpec = "InvalidSpec"
+	ReasonBuildFailed = "BuildFailed"
 )
 
 // +kubebuilder:object:root=true
